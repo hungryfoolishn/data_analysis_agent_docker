@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from enum import Enum
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -27,6 +27,161 @@ class TrustLevel(str, Enum):
     @property
     def is_trusted(self) -> bool:
         return self is not TrustLevel.INFERRED_CANDIDATE
+
+
+class ProvenanceKind(str, Enum):
+    """V1.1: WHERE a semantic definition came from (independent of trust)."""
+
+    USER_DECLARED = "user_declared"
+    SOURCE_METADATA = "source_metadata"
+    USER_CONFIRMED = "user_confirmed"
+    DOMAIN_PACK = "domain_pack"
+    RULE_INFERENCE = "rule_inference"
+    LLM_INFERENCE = "llm_inference"
+    STATISTICAL_INFERENCE = "statistical_inference"
+
+
+class SemanticStatus(str, Enum):
+    """V1.1: lifecycle state of a semantic definition (independent of trust)."""
+
+    CANDIDATE = "candidate"
+    CONFIRMED = "confirmed"
+    RESOLVED = "resolved"
+    REJECTED = "rejected"
+    AMBIGUOUS = "ambiguous"
+
+
+class CountKind(str, Enum):
+    """V1.1 P0.2: the four deterministic count semantics."""
+
+    ROW = "row"
+    NON_NULL = "non_null"
+    DISTINCT = "distinct"
+    CONDITIONAL_ROW = "conditional_row"
+
+
+class RatioPolicy(str, Enum):
+    """V1.1 P0.3: the only two supported ratio policies (no default)."""
+
+    RATIO_OF_SUMS = "ratio_of_sums"
+    AVERAGE_OF_RATIOS = "average_of_ratios"
+
+
+class ZeroDenominatorPolicy(str, Enum):
+    UNDEFINED = "undefined"
+    EXCLUDE_GROUP = "exclude_group"
+    ERROR = "error"
+
+
+class RatioNullPolicy(str, Enum):
+    INCLUDE_NULL_DENOMINATOR_ROWS = "include_null_denominator_rows"
+    EXCLUDE_NULL_DENOMINATOR_ROWS = "exclude_rows_with_null_denominator"
+
+
+_PROVENANCE_BY_TRUST = {
+    TrustLevel.USER_DEFINITION: ProvenanceKind.USER_DECLARED,
+    TrustLevel.DATASET_METADATA: ProvenanceKind.SOURCE_METADATA,
+    TrustLevel.TRUSTED_DEFINITION: ProvenanceKind.DOMAIN_PACK,
+    TrustLevel.EXISTING_SKILL: ProvenanceKind.DOMAIN_PACK,
+    TrustLevel.INFERRED_CANDIDATE: ProvenanceKind.RULE_INFERENCE,
+}
+
+
+class MetricUnit(BaseModel):
+    """Structured unit expression (display-layer only; never affects values)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = "number"
+    display: Optional[str] = None
+    precision: Optional[int] = Field(default=None, ge=0, le=12)
+
+
+class CountCondition(BaseModel):
+    """Restricted conditional-count predicate (no arbitrary Python/SQL)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str
+    op: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in"]
+    value: Any = None
+
+    @model_validator(mode="after")
+    def _in_needs_list(self) -> "CountCondition":
+        if self.op == "in" and not isinstance(self.value, (list, tuple, set)):
+            raise ValueError("conditional count 'in' requires a list value")
+        if self.op != "in" and isinstance(self.value, (list, tuple, set)):
+            raise ValueError(f"conditional count {self.op} requires a scalar value")
+        return self
+
+
+class CountSpec(BaseModel):
+    """V1.1 structured count definition (replaces free-string formulas)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count_kind: CountKind
+    # Counted column: required for non_null/distinct; forbidden for row.
+    source_field: Optional[str] = None
+    # Entity key for distinct counts; defaults to source_field when absent.
+    distinct_key: Optional[str] = None
+    condition: Optional[CountCondition] = None
+    null_policy: Literal["exclude_null", "null_rows_never_count"] = "exclude_null"
+
+    @property
+    def entity_key(self) -> Optional[str]:
+        if self.count_kind is CountKind.DISTINCT:
+            return self.distinct_key or self.source_field
+        return None
+
+    @model_validator(mode="after")
+    def _kind_consistency(self) -> "CountSpec":
+        if self.count_kind is CountKind.ROW and self.source_field is not None:
+            raise ValueError("row count must not declare a source_field")
+        if self.count_kind in (CountKind.NON_NULL, CountKind.DISTINCT):
+            if not self.source_field:
+                raise ValueError(
+                    f"{self.count_kind.value} count requires source_field (counted column); "
+                    "a distinct count without an entity key must stay unresolved"
+                )
+        if self.count_kind is CountKind.CONDITIONAL_ROW:
+            if self.condition is None:
+                raise ValueError("conditional_row count requires a restricted condition")
+        if self.count_kind is not CountKind.CONDITIONAL_ROW and self.condition is not None:
+            raise ValueError("condition is only valid for conditional_row counts")
+        return self
+
+
+class RatioOperand(BaseModel):
+    """Leaf reference for a ratio numerator/denominator (P0: column + sum/mean)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str
+    aggregation: Literal["sum", "mean"] = "sum"
+
+
+class RatioSpec(BaseModel):
+    """V1.1 structured ratio definition; ratio_policy has NO safe default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    numerator: RatioOperand
+    denominator: RatioOperand
+    ratio_policy: RatioPolicy
+    entity_grain: Optional[str] = None
+    zero_denominator_policy: ZeroDenominatorPolicy = ZeroDenominatorPolicy.UNDEFINED
+    null_policy: RatioNullPolicy = RatioNullPolicy.INCLUDE_NULL_DENOMINATOR_ROWS
+    unit: MetricUnit = Field(default_factory=MetricUnit)
+
+    @model_validator(mode="after")
+    def _policy_consistency(self) -> "RatioSpec":
+        if self.ratio_policy is RatioPolicy.AVERAGE_OF_RATIOS and not self.entity_grain:
+            raise ValueError(
+                "average_of_ratios requires an explicit entity_grain "
+                "(the individual the per-individual ratio is computed over)"
+            )
+        return self
 
 
 class MetricKind(str, Enum):
@@ -91,6 +246,46 @@ class MetricContract(BaseModel):
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     validation_rules: list[str] = Field(default_factory=list)
     supported_operations: list[str] = Field(default_factory=list)
+    # --- V1.1 structured semantics (P0.1) ---
+    definition_version: str = Field(default="1.0.0", pattern=r"^\d+\.\d+\.\d+$")
+    count_spec: Optional[CountSpec] = None
+    ratio_spec: Optional[RatioSpec] = None
+    unit_spec: Optional[MetricUnit] = None
+    # The restricted execution AST (agg/div/row_div/count only). Never a
+    # free-form Python/SQL string; validated by the Metric Engine before use.
+    expression: Optional[dict] = None
+
+    @property
+    def provenance(self) -> ProvenanceKind:
+        return _PROVENANCE_BY_TRUST[self.source]
+
+    @property
+    def semantic_status(self) -> SemanticStatus:
+        if self.source is TrustLevel.INFERRED_CANDIDATE:
+            return SemanticStatus.CANDIDATE
+        if self.count_spec is not None or self.ratio_spec is not None:
+            return SemanticStatus.RESOLVED
+        return SemanticStatus.CONFIRMED
+
+    @property
+    def is_v11(self) -> bool:
+        major, minor, _ = (int(part) for part in self.definition_version.split("."))
+        return (major, minor) >= (1, 1)
+
+    @property
+    def can_auto_execute(self) -> bool:
+        """Execution admission: trusted provenance AND a settled status.
+
+        CANDIDATE (inferred) and AMBIGUOUS definitions never auto-execute;
+        they must be confirmed by the user or rejected first.
+        """
+        return (
+            self.source.is_trusted
+            and self.semantic_status in (SemanticStatus.CONFIRMED, SemanticStatus.RESOLVED)
+        )
+
+    def trusts_definition(self) -> bool:
+        return self.source.is_trusted and self.metric_kind is not None
 
     @model_validator(mode="after")
     def _ratio_needs_denominator(self) -> "MetricContract":
@@ -99,19 +294,38 @@ class MetricContract(BaseModel):
                 raise ValueError(
                     f"ratio/rate metric {self.metric_id} requires numerator and denominator"
                 )
-            if not self.validation_rules:
+            if self.is_v11:
+                if self.ratio_spec is None:
+                    raise ValueError(
+                        f"v1.1 ratio metric {self.metric_id} requires ratio_spec "
+                        "(ratio_policy is mandatory; missing policy must CLARIFY, never guess)"
+                    )
+            elif not self.validation_rules:
                 # Guard rails are mandatory: ratios must never be averaged blindly
                 # nor aggregated across grains without the denominator rule.
                 raise ValueError(
                     f"ratio/rate metric {self.metric_id} requires explicit validation_rules "
                     "(e.g. no-direct-average, weighted aggregation rule)"
                 )
+        if self.metric_kind in (MetricKind.COUNT, MetricKind.DISTINCT_COUNT) and self.is_v11:
+            if self.count_spec is None:
+                raise ValueError(
+                    f"v1.1 count metric {self.metric_id} requires count_spec "
+                    "(row/non_null/distinct/conditional_row must be explicit)"
+                )
+            if (
+                self.metric_kind is MetricKind.DISTINCT_COUNT
+                and self.count_spec.count_kind is not CountKind.DISTINCT
+            ):
+                raise ValueError(
+                    f"metric {self.metric_id} declares distinct_count but count_kind "
+                    f"is {self.count_spec.count_kind.value}"
+                )
+        if self.count_spec is not None and self.ratio_spec is not None:
+            raise ValueError("a metric cannot declare both count_spec and ratio_spec")
         if self.source is TrustLevel.INFERRED_CANDIDATE and self.confidence > 0.0:
             raise ValueError("inferred candidates cannot carry trusted confidence")
         return self
-
-    def trusts_definition(self) -> bool:
-        return self.source.is_trusted and self.metric_kind is not None
 
 
 class DimensionContract(BaseModel):
