@@ -166,62 +166,24 @@ def _group_aggregate(frame: pd.DataFrame, parameters: Mapping[str, Any]) -> pd.D
     warnings: list[str] = []
 
     if count_kind is not None:
-        # --- V1.1 P0.2: four explicit count semantics -------------------------
-        if count_kind not in _COUNT_KINDS:
-            raise AnalysisOperationError(f"Unsupported count kind: {count_kind}")
-        condition = parameters.get("condition")
-        metric = parameters.get("metric")
-        if count_kind in ("non_null", "distinct") and (not metric or metric not in frame.columns):
-            raise AnalysisOperationError(
-                f"count_kind {count_kind} requires a source field present in the data"
+        # --- V1.1 P0.2: four explicit count semantics via the Metric Engine ---
+        from langgraph_langchain.runtime.metric_engine import MetricEngine, MetricEngineError
+
+        count_spec: dict[str, Any] = {"count_kind": count_kind}
+        if parameters.get("metric"):
+            count_spec["source_field"] = parameters["metric"]
+        if isinstance(parameters.get("condition"), Mapping):
+            count_spec["condition"] = parameters["condition"]
+        try:
+            return MetricEngine().execute(
+                frame,
+                count_spec=count_spec,
+                group_by=group_by or None,
+                metric_id=metric_id,
+                definition_version=str(parameters.get("definition_version", "1.1.0")),
             )
-        if count_kind == "conditional_row" and not isinstance(condition, Mapping):
-            raise AnalysisOperationError("conditional_row count requires a condition")
-        if group_by:
-            _require_columns(frame, *group_by)
-            base_keys = frame.groupby(group_by, dropna=False).size().index
-            if count_kind == "row":
-                grouped = frame.groupby(group_by, dropna=False).size().reindex(base_keys, fill_value=0)
-            elif count_kind == "non_null":
-                grouped = (
-                    frame.groupby(group_by, dropna=False)[metric]
-                    .count()
-                    .reindex(base_keys, fill_value=0)
-                )
-            elif count_kind == "distinct":
-                grouped = (
-                    frame.groupby(group_by, dropna=False)[metric]
-                    .nunique(dropna=True)
-                    .reindex(base_keys, fill_value=0)
-                )
-            else:  # conditional_row
-                subset = _conditional_subset(frame, condition or {})
-                grouped = (
-                    subset.groupby(group_by, dropna=False)
-                    .size()
-                    .reindex(base_keys, fill_value=0)
-                )
-            value_name = f"{metric_id or metric or 'records'}_{count_kind}_count"
-            output = grouped.reset_index(name=value_name)
-            evidence_result = _jsonable_groups(grouped)
-        else:
-            value = _count_value(frame, metric, count_kind, condition)
-            value_name = f"{metric_id or metric or 'records'}_{count_kind}_count"
-            output = pd.DataFrame({value_name: [value]})
-            evidence_result = None if pd.isna(value) else float(value)
-        output.attrs["metric_evidence"] = _count_evidence(
-            metric_id=metric_id,
-            count_kind=count_kind,
-            metric=metric,
-            condition=condition if isinstance(condition, Mapping) else None,
-            group_by=group_by or None,
-            input_rows=len(frame),
-            result=evidence_result,
-            warnings=warnings,
-        )
-        if group_by:
-            output = output.sort_values(value_name, ascending=False).reset_index(drop=True)
-        return output
+        except MetricEngineError as exc:
+            raise AnalysisOperationError(str(exc)) from exc
 
     # --- legacy aggregation path (unchanged semantics) -----------------------
     if not isinstance(group_by, list) or not group_by:
@@ -375,20 +337,6 @@ def _macro_transform_executor(
         result = result.rename(columns={"role": "transform_role"})
     return result
 
-_RATIO_SPEC_KEYS = {
-    "numerator", "denominator", "ratio_policy", "entity_grain",
-    "zero_denominator_policy", "null_policy", "unit",
-}
-
-
-def _grouped_sums(
-    frame: pd.DataFrame,
-    series: pd.Series,
-    group_by: list[str],
-) -> "pd.Series":
-    return series.groupby([frame[column] for column in group_by], dropna=False).sum(min_count=1)
-
-
 def _execute_ratio(
     frame: pd.DataFrame,
     ratio_spec: Mapping[str, Any],
@@ -397,178 +345,23 @@ def _execute_ratio(
     metric_id: str,
     definition_version: str = "1.1.0",
 ) -> pd.DataFrame:
-    """Deterministic ratio execution (V1.1 P0.3).
+    """Delegate to the deterministic Metric Engine (V1.1 P0.4).
 
-    ratio_of_sums      : SUM(num_i) / SUM(den_i) per scope; the parent ratio is
-                         always recomputed from aggregated numerator/denominator
-                         values, never averaged from child ratios.
-    average_of_ratios  : mean of per-entity ratios (entity_grain mandatory);
-                         NULL/zero-denominator entities follow the declared
-                         zero_denominator_policy and are recorded as warnings.
+    The engine is the single execution path for structured ratio definitions;
+    this wrapper only adapts the call signature for the operation layer.
     """
-    unexpected = set(ratio_spec) - _RATIO_SPEC_KEYS
-    if unexpected:
-        raise AnalysisOperationError(
-            f"ratio_spec has unknown keys: {sorted(unexpected)}"
+    from langgraph_langchain.runtime.metric_engine import MetricEngine, MetricEngineError
+
+    try:
+        return MetricEngine().execute(
+            frame,
+            ratio_spec=ratio_spec,
+            group_by=group_by,
+            metric_id=metric_id,
+            definition_version=definition_version,
         )
-    numerator = ratio_spec.get("numerator") or {}
-    denominator = ratio_spec.get("denominator") or {}
-    num_column = numerator.get("column")
-    den_column = denominator.get("column")
-    _require_columns(frame, num_column, den_column)
-    if group_by:
-        _require_columns(frame, *group_by)
-    policy = ratio_spec.get("ratio_policy")
-    zero_policy = ratio_spec.get("zero_denominator_policy", "undefined")
-    null_policy = ratio_spec.get("null_policy", "include_null_denominator_rows")
-    warnings: list[str] = []
-
-    num = _numeric(frame, num_column)
-    den = _numeric(frame, den_column)
-
-    if policy == "ratio_of_sums":
-        work_num, work_den, work_frame = num, den, frame
-        if null_policy == "exclude_rows_with_null_denominator":
-            mask = den.notna()
-            if int((~mask).sum()):
-                warnings.append(
-                    f"excluded {int((~mask).sum())} rows with null denominator "
-                    f"({null_policy})"
-                )
-            work_num, work_den, work_frame = num[mask], den[mask], frame.loc[mask]
-        if group_by:
-            num_agg = _grouped_sums(work_frame, work_num, group_by)
-            den_agg = _grouped_sums(work_frame, work_den, group_by)
-        else:
-            num_agg = pd.Series({"__overall__": work_num.sum(min_count=1)})
-            den_agg = pd.Series({"__overall__": work_den.sum(min_count=1)})
-        ratio = num_agg / den_agg
-        num_intermediate = num_agg
-        den_intermediate = den_agg
-        if group_by:
-            for key, den_value in den_agg.items():
-                label = "(null)" if pd.isna(key) else str(key)
-                if pd.isna(den_value):
-                    warnings.append(f"denominator undefined for group {label}")
-                elif den_value == 0:
-                    if zero_policy == "error":
-                        raise AnalysisOperationError(
-                            f"zero denominator for group {label} (policy=error)"
-                        )
-                    if zero_policy == "undefined":
-                        warnings.append(f"zero denominator for group {label}; ratio undefined")
-                    elif zero_policy == "exclude_group":
-                        warnings.append(f"group {label} excluded (zero denominator)")
-        if zero_policy == "exclude_group" and group_by:
-            valid = den_agg.notna() & (den_agg != 0)
-            ratio = ratio[valid.reindex(ratio.index, fill_value=False)]
-        ratio = ratio.replace([float("inf"), float("-inf")], float("nan"))
-    elif policy == "average_of_ratios":
-        entity = ratio_spec.get("entity_grain")
-        if not entity:
-            raise AnalysisOperationError(
-                "average_of_ratios requires an explicit entity_grain"
-            )
-        if entity == "__row__":
-            # Declared row-grain individuals: each row is one individual ratio.
-            row_ratio = num / den
-            num_intermediate = num
-            den_intermediate = den
-            valid = den.notna() & (den != 0)
-            excluded = int((~valid).sum())
-            if excluded:
-                if zero_policy == "error":
-                    raise AnalysisOperationError(
-                        f"{excluded} individuals have zero/undefined denominators "
-                        "(policy=error)"
-                    )
-                warnings.append(
-                    f"excluded {excluded} individuals with zero/undefined denominator "
-                    f"(policy={zero_policy})"
-                )
-            series = row_ratio[valid]
-            if group_by:
-                ratio = series.groupby(
-                    [frame.loc[series.index, column] for column in group_by],
-                    dropna=False,
-                ).mean()
-            else:
-                ratio = pd.Series({"__overall__": series.mean()})
-        else:
-            if entity not in frame.columns:
-                raise AnalysisOperationError(
-                    f"entity_grain column {entity!r} is not present in the data"
-                )
-            entity_key = frame[entity]
-            ent_keys = [frame[column] for column in group_by] + [entity_key] if group_by else [entity_key]
-            ent_num = num.groupby(ent_keys, dropna=False).sum(min_count=1)
-            ent_den = den.groupby(ent_keys, dropna=False).sum(min_count=1)
-            ent_ratio = ent_num / ent_den
-            num_intermediate = ent_num
-            den_intermediate = ent_den
-            valid_entity = ent_den.notna() & (ent_den != 0)
-            excluded = int((~valid_entity).sum())
-            if excluded:
-                if zero_policy == "error":
-                    raise AnalysisOperationError(
-                        f"{excluded} entities have zero/undefined denominators (policy=error)"
-                    )
-                warnings.append(
-                    f"excluded {excluded} entities with zero/undefined denominator "
-                    f"(policy={zero_policy})"
-                )
-            ent_ratio = ent_ratio[valid_entity]
-            if group_by:
-                ratio = ent_ratio.groupby(level=list(range(len(group_by))), dropna=False).mean()
-            else:
-                ratio = pd.Series({"__overall__": ent_ratio.mean()})
-        ratio = ratio.replace([float("inf"), float("-inf")], float("nan"))
-    else:
-        raise AnalysisOperationError(f"Unsupported ratio policy: {policy!r}")
-
-    value_name = str(metric_id)
-    if group_by:
-        output = ratio.reset_index(name=value_name)
-        output.columns = [*group_by, value_name]
-    else:
-        value = float(ratio.iloc[0])
-        output = pd.DataFrame({value_name: [value]})
-    evidence_result = (
-        _jsonable_groups(ratio) if group_by else (None if pd.isna(ratio.iloc[0]) else float(ratio.iloc[0]))
-    )
-    if group_by:
-        num_values = _jsonable_groups(num_intermediate)
-        den_values = _jsonable_groups(den_intermediate)
-    else:
-        num_value = num_intermediate.iloc[0]
-        den_value = den_intermediate.iloc[0]
-        num_values = None if pd.isna(num_value) else float(num_value)
-        den_values = None if pd.isna(den_value) else float(den_value)
-    output.attrs["metric_evidence"] = {
-        "operation": "ratio",
-        "metric_id": metric_id,
-        "definition_version": definition_version,
-        "ratio_policy": policy,
-        "numerator": {
-            "column": num_column,
-            "aggregation": numerator.get("aggregation", "sum"),
-            "values": num_values,
-        },
-        "denominator": {
-            "column": den_column,
-            "aggregation": denominator.get("aggregation", "sum"),
-            "values": den_values,
-        },
-        "calculation": {"operator": "divide", "policy": policy},
-        "zero_denominator_policy": zero_policy,
-        "null_policy": null_policy,
-        "group_by": list(group_by) if group_by else None,
-        "input_scope": {"rows": int(len(frame))},
-        "result": evidence_result,
-        "warnings": warnings,
-        "status": "computed",
-    }
-    return output
+    except MetricEngineError as exc:
+        raise AnalysisOperationError(str(exc)) from exc
 
 
 def _execute_metric_compute(frame: pd.DataFrame, parameters: Mapping[str, Any]) -> pd.DataFrame:
