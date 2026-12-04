@@ -1,0 +1,967 @@
+{
+  "total": 57,
+  "passed": 31,
+  "rejected": 14,
+  "incorrect_known_limitations": 12,
+  "datasets": [
+    "dataset_a",
+    "dataset_b",
+    "dataset_c",
+    "dataset_c_control",
+    "dataset_c_large",
+    "dataset_d",
+    "dataset_d_gap",
+    "dataset_d_growth",
+    "dataset_d_multi_time",
+    "dataset_d_zero_base",
+    "dataset_e",
+    "dataset_f_duplicates",
+    "dataset_f_nulls",
+    "dataset_f_unbound",
+    "dataset_g"
+  ],
+  "results": [
+    {
+      "case_id": "A01",
+      "dataset": "dataset_a",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_b": 16.0,
+        "dept_a": 12.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A02",
+      "dataset": "dataset_a",
+      "question": "每个应用的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "app2": 18.0,
+        "app1": 10.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A03",
+      "dataset": "dataset_a",
+      "question": "每个产品线的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "line_y": 18.0,
+        "line_x": 10.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A04",
+      "dataset": "dataset_a",
+      "question": "每个人员的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "alice": 9.0,
+        "eve": 8.0,
+        "bob": 5.0,
+        "cara": 4.0,
+        "dan": 2.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A05",
+      "dataset": "dataset_a",
+      "question": "每个严重级别的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "P1": 13.0,
+        "P2": 9.0,
+        "P3": 6.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A06",
+      "dataset": "dataset_a",
+      "question": "每个部门的工作量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_b": 40.0,
+        "dept_a": 13.333333333333334
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A07",
+      "dataset": "dataset_a",
+      "question": "每个部门的缺陷数量计数",
+      "limitation": "count semantics in the question are not honored; metric contract aggregation (sum) executes",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_b": 16.0,
+        "dept_a": 12.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "A08",
+      "dataset": "dataset_a",
+      "question": "部门缺陷数量排名前2名",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate",
+        "sort"
+      ],
+      "time_column": null,
+      "actual": [
+        [
+          "dept_b",
+          16.0
+        ],
+        [
+          "dept_a",
+          12.0
+        ]
+      ],
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A09",
+      "dataset": "dataset_a",
+      "question": "每个部门的缺陷数量是多少，缺陷数量大于5",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "filter",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_b": 14.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A13",
+      "dataset": "dataset_a",
+      "question": "每个应用的缺陷数量是多少，缺陷数量大于3",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "filter",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "app2": 18.0,
+        "app1": 5.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A10",
+      "dataset": "dataset_a",
+      "question": "先按部门再按应用下钻分析缺陷数量",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "('dept_b', 'app2')": 14.0,
+        "('dept_a', 'app1')": 8.0,
+        "('dept_a', 'app2')": 4.0,
+        "('dept_b', 'app1')": 2.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "A11",
+      "dataset": "dataset_a",
+      "question": "缺陷数量逐月趋势",
+      "limitation": "trend op runs row-wise on raw rows (6 points); monthly aggregate (3 periods) expected",
+      "plan": [
+        "inspect",
+        "trend"
+      ],
+      "time_column": "month",
+      "series_row_count": 6,
+      "actual": {
+        "series": [
+          8.0,
+          6.0,
+          14.0
+        ],
+        "checked": "trend semantics"
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "A12",
+      "dataset": "dataset_a",
+      "question": "按月份的缺陷数量总计",
+      "limitation": "每个月/按月 phrasing fails (group regex captures 个; single-char aliases skipped); 按月份 works - parser quirks documented",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "2026-03": 14.0,
+        "2026-01": 8.0,
+        "2026-02": 6.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "B01",
+      "dataset": "dataset_b",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dev_b": 16.0,
+        "dev_a": 12.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "B02",
+      "dataset": "dataset_b",
+      "question": "每个应用的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "app_y": 18.0,
+        "app_x": 10.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "B03",
+      "dataset": "dataset_b",
+      "question": "部门缺陷数量排名前2名",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate",
+        "sort"
+      ],
+      "time_column": null,
+      "actual": [
+        [
+          "dev_b",
+          16.0
+        ],
+        [
+          "dev_a",
+          12.0
+        ]
+      ],
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "B04",
+      "dataset": "dataset_b",
+      "question": "每个部门的缺陷数量计数",
+      "limitation": "count semantics not honored (sum executes)",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dev_b": 16.0,
+        "dev_a": 12.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "B05",
+      "dataset": "dataset_b",
+      "question": "每个部门的工作量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dev_b": 40.0,
+        "dev_a": 13.333333333333334
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "B06",
+      "dataset": "dataset_b",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "no semantic context: field names differ from question; no guessing",
+      "outcome": "no semantic context",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "C01",
+      "dataset": "dataset_c",
+      "question": "每个region的缺陷数量是多少",
+      "limitation": "dynamic dimension discovered by exploration",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "east": 16.0,
+        "west": 12.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "C02",
+      "dataset": "dataset_c",
+      "question": "每个channel的缺陷数量是多少",
+      "limitation": "dynamic dimension discovered by exploration",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "c1": 15.0,
+        "c2": 13.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "C03",
+      "dataset": "dataset_c",
+      "question": "每个customer_type的缺陷数量是多少",
+      "limitation": "dynamic dimension discovered by exploration",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "new": 16.0,
+        "old": 12.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "C04",
+      "dataset": "dataset_c",
+      "question": "先按部门再按region下钻分析缺陷数量",
+      "limitation": "drill-down requires a pre-declared VERIFIED relationship; dynamic fold-back cannot create one",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "C05",
+      "dataset": "dataset_c_control",
+      "question": "每个region的缺陷数量是多少",
+      "limitation": "control: region column absent; refusing is correct",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "C06",
+      "dataset": "dataset_c_large",
+      "question": "每个defect_id的缺陷数量是多少",
+      "limitation": "identifier column must never be silently bound as a dimension",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "C07",
+      "dataset": "dataset_c",
+      "question": "每个region的缺陷数量计数",
+      "limitation": "count semantics not honored (sum executes); dynamic dimension discovery itself works",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "east": 16.0,
+        "west": 12.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "D01",
+      "dataset": "dataset_d",
+      "question": "缺陷数量逐月趋势",
+      "limitation": "row-level trend over raw rows incl. duplicate month; monthly aggregate expected",
+      "plan": [
+        "inspect",
+        "trend"
+      ],
+      "time_column": "month",
+      "series_row_count": 4,
+      "periods_actual": [
+        "2026-01-01 00:00:00",
+        "2026-02-01 00:00:00",
+        "2026-04-01 00:00:00"
+      ],
+      "value_mismatch": "2026-04-01 00:00:00",
+      "actual": {
+        "series": [
+          8.0,
+          6.0,
+          14.0
+        ],
+        "checked": "trend semantics"
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "D02",
+      "dataset": "dataset_d_gap",
+      "question": "缺陷数量逐月趋势",
+      "limitation": "time-gap blindness: missing 2026-03 never detected; periods jump 02->04",
+      "plan": [
+        "inspect",
+        "trend"
+      ],
+      "time_column": "month",
+      "periods_actual": [
+        "2026-01-01 00:00:00",
+        "2026-02-01 00:00:00",
+        "2026-04-01 00:00:00"
+      ],
+      "actual": {
+        "series": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "checked": "trend semantics"
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "D03",
+      "dataset": "dataset_d_growth",
+      "question": "缺陷数量环比增长趋势",
+      "limitation": "MoM growth via trend value_pct_change; one row per month makes row==month",
+      "plan": [
+        "inspect",
+        "trend"
+      ],
+      "time_column": "month",
+      "actual": {
+        "series": [
+          8.0,
+          6.0,
+          14.0
+        ],
+        "checked": "trend semantics"
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "E01",
+      "dataset": "dataset_e",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_a": 12.0,
+        "dept_b": 2.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "E02",
+      "dataset": "dataset_e",
+      "question": "每个部门的工作量是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_a": 10.0,
+        "dept_b": 10.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "E03",
+      "dataset": "dataset_e",
+      "question": "每个部门的缺陷数量计数",
+      "limitation": "count semantics not honored (sum executes)",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_a": 12.0,
+        "dept_b": 2.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "E04",
+      "dataset": "dataset_e",
+      "question": "每个部门的缺陷密度是多少",
+      "limitation": "ratio declared as defect_count/workload; planner recomputes mean(defect_count) instead of sum/sum ratio",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_a": 4.0,
+        "dept_b": 2.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "E05",
+      "dataset": "dataset_d_growth",
+      "question": "按月份的缺陷数量总计",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "2026-03": 14.0,
+        "2026-01": 8.0,
+        "2026-02": 6.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "E06",
+      "dataset": "dataset_d_zero_base",
+      "question": "缺陷数量环比增长趋势",
+      "limitation": "zero-base growth yields inf instead of an explicit undefined/limitation",
+      "plan": [
+        "inspect",
+        "trend"
+      ],
+      "time_column": "month",
+      "undefined_growth_presented_as": "inf",
+      "actual": {
+        "series": [
+          0.0,
+          10.0
+        ],
+        "checked": "trend semantics"
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "F01",
+      "dataset": "dataset_f_unbound",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "semantic metric column absent from data; refusal is correct",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "F02",
+      "dataset": "dataset_f_unbound",
+      "question": "col2按col1汇总一下",
+      "limitation": "ambiguous columns with no semantics; no invention",
+      "outcome": "no semantic context",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "F03",
+      "dataset": "dataset_f_nulls",
+      "question": "每个region的缺陷数量是多少",
+      "limitation": "null dimension group must be surfaced (dropna=False), not hidden",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "west": 14.0,
+        "east": 7.0,
+        "缺失(null)": 7.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "F04",
+      "dataset": "dataset_f_duplicates",
+      "question": "每个部门的缺陷数量计数",
+      "limitation": "count semantics not honored (sum executes); duplicate rows also not deduplicated",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_b": 16.0,
+        "dept_a": 15.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "F05",
+      "dataset": "dataset_a",
+      "question": "先按部门再按产品线下钻分析缺陷数量",
+      "limitation": "product_line relationship not declared; drill-down refuses without VERIFIED path",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "F06",
+      "dataset": "dataset_f_unbound",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "no semantic context at all; legacy refusal",
+      "outcome": "no semantic context",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "N01",
+      "dataset": "dataset_a",
+      "question": "客户满意度是多少",
+      "limitation": "unknown metric",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "N02",
+      "dataset": "dataset_a",
+      "question": "预测下个季度的缺陷数量",
+      "limitation": "forecast unsupported by the deterministic runtime",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "N03",
+      "dataset": "dataset_a",
+      "question": "每个片区的缺陷数量是多少",
+      "limitation": "ambiguous dimension term, no candidate",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "N04",
+      "dataset": "dataset_a",
+      "question": "每个zone的缺陷数量是多少",
+      "limitation": "unregistered dimension, no candidate",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "MT1a",
+      "dataset": "dataset_a",
+      "question": "每个部门的缺陷数量是多少",
+      "limitation": "multi-turn round 1",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "dept_b": 16.0,
+        "dept_a": 12.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "MT1b",
+      "dataset": "dataset_a",
+      "question": "改成按缺陷数量排名前2名",
+      "limitation": "metric-only ranking (no dimension) is ambiguous to the resolver; refuses instead of guessing",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "MT2",
+      "dataset": "dataset_a",
+      "question": "只看dept_a的缺陷数量是多少",
+      "limitation": "scope narrowing (只看dept_a) unsupported: plan aggregates all rows silently",
+      "plan": [
+        "inspect",
+        "summarize"
+      ],
+      "time_column": null,
+      "actual": {
+        "row_count": 6.0,
+        "column_count": 8.0,
+        "defect_count_sum": 28.0,
+        "defect_count_mean": 4.666666666666667,
+        "defect_count_min": 2.0,
+        "defect_count_max": 8.0,
+        "workload_sum": 80.0,
+        "workload_mean": 20.0,
+        "workload_min": 10.0,
+        "workload_max": 40.0
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "MT3",
+      "dataset": "dataset_a",
+      "question": "找出最高的那个部门",
+      "limitation": "anaphora (那个部门) without session context: honest refusal",
+      "outcome": "intelligence chain refused to plan",
+      "verdict": "rejected",
+      "expected_verdict": "rejected"
+    },
+    {
+      "case_id": "MT5",
+      "dataset": "dataset_d_multi_time",
+      "question": "不是创建时间，改用关闭时间看缺陷数量趋势",
+      "limitation": "time-field correction unsupported: exploration re-picks deterministically (updated_at), no session state",
+      "plan": [
+        "inspect",
+        "trend"
+      ],
+      "time_column": "updated_at",
+      "periods_actual": [
+        "2026-01-28 00:00:00",
+        "2026-02-28 00:00:00",
+        "2026-03-28 00:00:00"
+      ],
+      "time_column_expected": "closed_at",
+      "actual": {
+        "series": [
+          4.0,
+          6.0,
+          8.0
+        ],
+        "checked": "trend semantics"
+      },
+      "verdict": "incorrect",
+      "expected_verdict": "incorrect"
+    },
+    {
+      "case_id": "G01",
+      "dataset": "dataset_g",
+      "question": "每个销售区域的销售额是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "华东": 370.0,
+        "华北": 140.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "G02",
+      "dataset": "dataset_g",
+      "question": "每个渠道的销售额是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "直销": 370.0,
+        "代理": 140.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "G03",
+      "dataset": "dataset_g",
+      "question": "销售区域销售额排名前2名",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate",
+        "sort"
+      ],
+      "time_column": null,
+      "actual": [
+        [
+          "华东",
+          370.0
+        ],
+        [
+          "华北",
+          140.0
+        ]
+      ],
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "G04",
+      "dataset": "dataset_g",
+      "question": "每个客户类型的销售额是多少",
+      "limitation": "dynamic dimension discovered by exploration",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "vip": 370.0,
+        "normal": 140.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "G05",
+      "dataset": "dataset_g",
+      "question": "按月份的销售额总计",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "2026-01": 250.0,
+        "2026-02": 140.0,
+        "2026-03": 120.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "G06",
+      "dataset": "dataset_g",
+      "question": "每个销售员的销售额是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "zhang": 220.0,
+        "li": 150.0,
+        "wang": 80.0,
+        "zhao": 60.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    },
+    {
+      "case_id": "G07",
+      "dataset": "dataset_g",
+      "question": "每个销售区域的订单数是多少",
+      "limitation": "",
+      "plan": [
+        "inspect",
+        "group_aggregate"
+      ],
+      "time_column": null,
+      "actual": {
+        "华东": 9.0,
+        "华北": 3.0
+      },
+      "verdict": "pass",
+      "expected_verdict": "pass"
+    }
+  ]
+}
