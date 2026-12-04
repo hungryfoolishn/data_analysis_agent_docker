@@ -152,6 +152,13 @@ def build_registry_from_resolution(
     ambiguities: list[str] = []
     missing_columns: list[str] = []
     columns = {str(column) for column in known_columns}
+    # Bootstrap-confirmed semantics keep their own provenance (user_confirmed);
+    # declared provider semantics stay trusted_definition.
+    trust_level = (
+        TrustLevel.USER_CONFIRMED
+        if resolution.provider == "semantic_bootstrap"
+        else TrustLevel.TRUSTED_DEFINITION
+    )
 
     dimension_ids_by_entity: dict[str, list[str]] = {}
     bridged_dimensions: dict[str, str] = {}  # entity_id -> first source column
@@ -236,6 +243,7 @@ def build_registry_from_resolution(
             skipped=skipped,
             ambiguities=ambiguities,
             missing_columns=missing_columns,
+            trust_level=trust_level,
         )
         if bridged:
             continue
@@ -259,6 +267,7 @@ def _bridge_metric(
     skipped: list[str],
     ambiguities: list[str],
     missing_columns: list[str],
+    trust_level: TrustLevel = TrustLevel.TRUSTED_DEFINITION,
 ) -> bool:
     """Bridge one metric definition; returns True when the metric is registered."""
     from langgraph_langchain.semantic.models import SemanticMetric
@@ -383,7 +392,7 @@ def _bridge_metric(
         required_columns=required_columns or [value_column],
         compatible_dimensions=compatible,
         supported_granularity=["monthly", "daily", "quarterly", "yearly"],
-        source=TrustLevel.TRUSTED_DEFINITION,
+        source=trust_level,
         confidence=1.0,
         definition_version=definition_version,
         **contract_kwargs,
@@ -472,13 +481,15 @@ def plan_with_intelligence(
     )
     trace = [f"registry: {len(bridge.registry.trusted_metrics())} metrics bridged"]
     trace.extend(f"skipped: {reason}" for reason in bridge.skipped)
+    if bridge.ambiguities:
+        # Ambiguity (e.g. alias conflict, missing ratio policy) is never resolved
+        # by silently picking one candidate.
+        trace.append("metric ambiguity detected; clarify required")
+        return IntelligenceClarifyOutcome(
+            questions=list(bridge.ambiguities),
+            trace=trace,
+        )
     if not bridge.registry.trusted_metrics():
-        if bridge.ambiguities:
-            trace.append("metric ambiguity detected; clarify required")
-            return IntelligenceClarifyOutcome(
-                questions=list(bridge.ambiguities),
-                trace=trace,
-            )
         if bridge.missing_columns:
             trace.append("metric columns missing from the asset; refused")
             return IntelligenceRejectOutcome(reasons=list(bridge.skipped), trace=trace)

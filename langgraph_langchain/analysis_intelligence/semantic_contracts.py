@@ -22,6 +22,7 @@ class TrustLevel(str, Enum):
     EXISTING_SKILL = "existing_skill"
     DATASET_METADATA = "dataset_metadata"
     USER_DEFINITION = "user_definition"
+    USER_CONFIRMED = "user_confirmed"
     INFERRED_CANDIDATE = "inferred_candidate"
 
     @property
@@ -79,6 +80,7 @@ class RatioNullPolicy(str, Enum):
 
 
 _PROVENANCE_BY_TRUST = {
+    TrustLevel.USER_CONFIRMED: ProvenanceKind.USER_CONFIRMED,
     TrustLevel.USER_DEFINITION: ProvenanceKind.USER_DECLARED,
     TrustLevel.DATASET_METADATA: ProvenanceKind.SOURCE_METADATA,
     TrustLevel.TRUSTED_DEFINITION: ProvenanceKind.DOMAIN_PACK,

@@ -54,10 +54,29 @@ def _run_case(case):
     }
 
     if resolution is None:
-        # No semantic context: the legacy product path is the only planner and
-        # cannot resolve these datasets (documented refusal).
-        details["outcome"] = "no semantic context"
-        return "rejected", details
+        # V1.1 P0.5: with bootstrap enabled the chain produces an explicit
+        # clarification request (candidates + samples listed) instead of a
+        # silent legacy refusal. Without a user confirmation nothing executes,
+        # so the documented classification (rejected) is unchanged; the
+        # outcome details upgrade from "no semantic context" to "clarify".
+        outcome = plan_with_intelligence(
+            case.question,
+            asset_id="benchmark_asset",
+            asset_columns={"benchmark_asset": list(frame.columns)},
+            resolution=None,
+            profile_frame=frame,
+            bootstrap=True,
+        )
+        if isinstance(outcome, IntelligenceClarifyOutcome):
+            details["outcome"] = "clarify (bootstrap): " + "; ".join(outcome.questions)
+            return "rejected", details
+        if isinstance(outcome, IntelligenceRejectOutcome):
+            details["outcome"] = "refused (bootstrap): " + "; ".join(outcome.reasons)
+            return "rejected", details
+        if outcome is None:
+            details["outcome"] = "no semantic context"
+            return "rejected", details
+        details["outcome"] = "bootstrap resolved without clarification"
 
     outcome = plan_with_intelligence(
             case.question,
