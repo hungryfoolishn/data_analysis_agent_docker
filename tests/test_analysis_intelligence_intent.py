@@ -195,3 +195,27 @@ def test_multi_step_goal_drill_down_implies_multiple_steps(resolver):
     assert intent.drill_down is not None
     assert intent.analysis_type is AnalysisType.DRILL_DOWN
     # multi-step: plan phase must decompose; intent itself marks the hierarchy request
+
+
+def test_overlapping_dimension_aliases_keep_longest_match(resolver):
+    """Product-validation regression: 销售 inside 销售区域 must not resolve a
+    second (unrelated) dimension and poison the whole intent."""
+    registry = resolver._registry
+    from langgraph_langchain.analysis_intelligence.semantic_contracts import (
+        DimensionContract,
+        TrustLevel,
+        ValidationStatus,
+    )
+    registry.register_dimension(DimensionContract(
+        dimension_id="salesman", name="salesman", aliases=["销售"],
+        source="dataset_defined", source_column="salesman", data_asset_id="a",
+        confidence=1.0, validation_status=ValidationStatus.VERIFIED,
+    ))
+    registry.register_dimension(DimensionContract(
+        dimension_id="region_name", name="region_name", aliases=["销售区域"],
+        source="dataset_defined", source_column="region_name", data_asset_id="a",
+        confidence=1.0, validation_status=ValidationStatus.VERIFIED,
+    ))
+    intent = resolver.resolve("每个销售区域的订单数是多少", intent_id="i20")
+    dim_ids = [d.entity_id for d in intent.dimensions]
+    assert dim_ids == ["region_name"]

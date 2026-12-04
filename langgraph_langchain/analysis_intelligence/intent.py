@@ -189,15 +189,25 @@ class IntentResolver:
             ))
 
         # --- dimensions (substring scan) ---
-        dimensions: list[ResolvedEntity] = []
-        for term, dim, method in self._scan_registry_terms(text, kind="dimension"):
-            dimensions.append(ResolvedEntity(
+        # Product-validation fix: drop alias matches subsumed by a longer
+        # match (e.g. 销售 inside 销售区域 resolves two different dimensions
+        # and made the whole question UNSUPPORTED). Keep the longest match.
+        raw_dimensions = [
+            ResolvedEntity(
                 term=term,
                 entity_id=dim.dimension_id,
                 resolution_method=method,
                 provenance=Provenance.EXPLICIT if method == "exact" else Provenance.RESOLVED,
                 confidence=dim.confidence,
-            ))
+            )
+            for term, dim, method in self._scan_registry_terms(text, kind="dimension")
+        ]
+        kept_terms = {
+            match.term
+            for match in sorted(raw_dimensions, key=lambda m: len(m.term), reverse=True)
+            if not any(match.term in kept.term for kept in sorted(raw_dimensions, key=lambda m: len(m.term), reverse=True) if len(kept.term) > len(match.term))
+        }
+        dimensions = [m for m in raw_dimensions if m.term in kept_terms]
         # group_by style dimension: "每个部门的..." -> longest registered term that
         # the captured segment starts with; else a known-column prefix candidate.
         group_match = re.search(r"(?:每个|各|按|group\s+by)\s*([\w\u4e00-\u9fff]{2,24})", lowered)

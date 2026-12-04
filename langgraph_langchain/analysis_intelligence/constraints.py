@@ -23,6 +23,7 @@ from langgraph_langchain.analysis_intelligence.semantic_contracts import (
     SemanticRegistry,
 )
 from langgraph_langchain.runtime.general_planner import (
+    PLAN_OPERATIONS,
     GeneralAnalysisPlan,
     GeneralPlanStep,
     validate_general_plan,
@@ -130,11 +131,13 @@ class IntentPlanner:
         }
         parsed_filters: list[tuple[str, str, object]] = []
         for filter_column, raw in intent.filters.items():
-            if filter_column not in all_asset_columns:
+            physical_column = self._resolve_filter_column(filter_column, intent)
+            if physical_column is None or physical_column not in all_asset_columns:
                 blocked.append(
                     f"filter column {filter_column} not present in the asset"
                 )
                 continue
+            filter_column = physical_column
             raw_stripped = raw.strip()
             if raw_stripped.startswith(">"):
                 operator = "gt"
@@ -172,6 +175,24 @@ class IntentPlanner:
             plan=plan,
             preconditions=preconditions,
         )
+
+    def _resolve_filter_column(self, term: str, intent: AnalysisIntent) -> Optional[str]:
+        """Resolve a filter column term to a physical asset column.
+
+        The intent parser records the matched registry term (which may be an
+        alias such as 缺陷数量), so filter terms are resolved through the
+        registry: metric aliases map to the metric value column, dimension
+        aliases map to their source column. Physical column names pass through.
+        """
+        if term in intent.metric_ids():
+            return self._value_column(term)
+        metric, _ = self._registry.resolve_metric(term)
+        if metric is not None:
+            return self._value_column(metric.metric_id)
+        dimension, _ = self._registry.resolve_dimension(term)
+        if dimension is not None and dimension.source_column:
+            return dimension.source_column
+        return term
 
     def _value_column(self, metric_id: str) -> str:
         contract = self._registry.metric(metric_id)
@@ -219,7 +240,10 @@ class IntentPlanner:
                 operation=operation,
                 input_refs=input_refs if input_refs is not None else [asset_id],
                 parameters=parameters,
-                expected_output="dataframe",
+                # Product-validation fix: the declared output type must match
+                # the operation spec (e.g. summarize emits "metric"); a
+                # hardcoded "dataframe" made every summarize plan invalid.
+                expected_output=PLAN_OPERATIONS[operation]["output"],
                 depends_on=depends,
                 rationale=rationale,
             )

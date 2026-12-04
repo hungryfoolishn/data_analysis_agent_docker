@@ -193,3 +193,27 @@ def test_filter_on_unknown_column_blocks_planning(planner):
         planner.plan_from_intent(
             intent, input_asset_ids=["asset_sales"], asset_columns=ASSET_COLUMNS
         )
+
+
+def test_filter_column_alias_resolves_to_physical_column(planner):
+    """Product-validation regression: a filter written with the metric alias
+    resolves to the metric's physical value column."""
+    intent = _resolve(planner, "amount大于100的每个部门的收入是多少", "i11")
+    intent.filters["收入"] = ">100"
+    outcome = planner.plan_from_intent(
+        intent, input_asset_ids=["asset_sales"], asset_columns=ASSET_COLUMNS
+    )
+    filter_step = next(s for s in outcome.plan.steps if s.operation == "filter")
+    assert filter_step.parameters["column"] == "amount"
+
+
+def test_summarize_plan_passes_validation(planner):
+    """Product-validation regression: the summarize output contract is
+    "metric"; a hardcoded dataframe made every summary plan invalid."""
+    intent = _resolve(planner, "收入总计是多少", "i12")
+    assert intent.dimensions == []
+    outcome = planner.plan_from_intent(
+        intent, input_asset_ids=["asset_sales"], asset_columns=ASSET_COLUMNS
+    )
+    assert [s.operation for s in outcome.plan.steps] == ["inspect", "summarize"]
+    assert outcome.plan.steps[-1].expected_output == "metric"
