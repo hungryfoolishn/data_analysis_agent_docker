@@ -17,7 +17,13 @@ from langgraph_langchain.runtime.general_planner import (
     PlannerClarificationError,
     PlanValidationError,
 )
-from langgraph_langchain.analysis_intelligence.integration import plan_with_intelligence
+from typing import Optional
+
+from langgraph_langchain.analysis_intelligence.integration import (
+    IntelligenceClarifyOutcome,
+    IntelligenceRejectOutcome,
+    plan_with_intelligence,
+)
 from langgraph_langchain.runtime.models import RuntimePlanStep
 from langgraph_langchain.runtime.plans import AnalysisPlan
 from langgraph_langchain.semantic.models import SemanticResolution
@@ -26,8 +32,12 @@ from langgraph_langchain.semantic.models import SemanticResolution
 @dataclass(frozen=True)
 class PreparedFileAnalysis:
     asset: DataAsset
-    general_plan: GeneralAnalysisPlan
-    runtime_plan: AnalysisPlan
+    # V1.1 P0.6: planning can now legitimately end in an explicit CLARIFY or
+    # REJECT. When either happens no plan is produced (nothing executes); the
+    # fields are Optional only in those outcomes — every legacy call site that
+    # receives a plan keeps the exact previous shape.
+    general_plan: Optional[GeneralAnalysisPlan]
+    runtime_plan: Optional[AnalysisPlan]
     row_estimate: int
     used_fallback_plan: bool = False
     # Product-validation G1: the Analysis Intelligence V1.0 chain (semantic
@@ -37,6 +47,9 @@ class PreparedFileAnalysis:
     # semantics above are unchanged.
     used_intelligence_plan: bool = False
     intelligence_trace: tuple[str, ...] = ()
+    # V1.1 P0.6 additive outcome channels (never wrapped into a fake plan):
+    clarification: Any = None
+    reject_reasons: tuple[str, ...] = ()
 
 
 def register_file_asset(
@@ -129,13 +142,18 @@ def prepare_file_analysis(
     goal: str,
     sheet_name: str | None = None,
     semantic_resolution: SemanticResolution | None = None,
+    enable_bootstrap: bool = False,
 ) -> PreparedFileAnalysis:
     """Register a file asset, plan it, and initialize the Runtime plan.
 
     When a semantic resolution is provided, the Analysis Intelligence V1.0
     chain plans first; a legacy deterministic plan is used whenever the
     intelligence chain cannot produce a validated plan (including when no
-    resolution is provided — the historical behavior, unchanged).
+    resolution is provided and bootstrap is disabled — the historical
+    behavior, unchanged).
+
+    V1.1 P0.6: explicit CLARIFY/REJECT outcomes return without a plan instead
+    of silently degrading to the legacy planner (which would guess columns).
     """
     asset, source = register_file_asset(runtime, path, sheet_name=sheet_name)
     asset_columns = {
@@ -144,33 +162,44 @@ def prepare_file_analysis(
     general_plan: GeneralAnalysisPlan | None = None
     used_intelligence_plan = False
     intelligence_trace: tuple[str, ...] = ()
-    if semantic_resolution is not None:
-        try:
-            preview_rows = min(MAX_IN_MEMORY_ROWS, 10_000)
-            profile_frame = source.materialize(max_rows=preview_rows)
-            outcome = plan_with_intelligence(
-                goal,
-                asset_id=asset.asset_id,
-                asset_columns=asset_columns,
-                resolution=semantic_resolution,
-                profile_frame=profile_frame,
-            )
-        except Exception as exc:  # noqa: BLE001 - planning must never crash the product path
-            outcome = None
-            intelligence_trace = (f"intelligence chain error: {exc}",)
-        if outcome is not None:
-            general_plan = outcome.general_plan
-            used_intelligence_plan = True
-            intelligence_trace = tuple(outcome.trace)
-    if general_plan is None:
+    clarification = None
+    reject_reasons: tuple[str, ...] = ()
+    try:
+        preview_rows = min(MAX_IN_MEMORY_ROWS, 10_000)
+        profile_frame = source.materialize(max_rows=preview_rows)
+        outcome = plan_with_intelligence(
+            goal,
+            asset_id=asset.asset_id,
+            asset_columns=asset_columns,
+            resolution=semantic_resolution,
+            profile_frame=profile_frame,
+            bootstrap=enable_bootstrap,
+        )
+    except Exception as exc:  # noqa: BLE001 - planning must never crash the product path
+        outcome = None
+        intelligence_trace = (f"intelligence chain error: {exc}",)
+    if isinstance(outcome, IntelligenceClarifyOutcome):
+        clarification = outcome
+        intelligence_trace = tuple(outcome.trace)
+    elif isinstance(outcome, IntelligenceRejectOutcome):
+        reject_reasons = tuple(outcome.reasons)
+        intelligence_trace = tuple(outcome.trace)
+    elif outcome is not None:
+        general_plan = outcome.general_plan
+        used_intelligence_plan = True
+        intelligence_trace = tuple(outcome.trace)
+    if general_plan is None and clarification is None and not reject_reasons:
         result = DeterministicAnalysisPlanner().plan(
             goal=goal,
             input_asset_ids=[asset.asset_id],
             asset_columns=asset_columns,
         )
         general_plan = result.plan
-    runtime_plan = general_plan_to_runtime_plan(general_plan)
-    runtime.initialize_plan(runtime_plan)
+    if general_plan is not None:
+        runtime_plan = general_plan_to_runtime_plan(general_plan)
+        runtime.initialize_plan(runtime_plan)
+    else:
+        runtime_plan = None
     scan = source.scan_schema()
     return PreparedFileAnalysis(
         asset=asset,
@@ -180,4 +209,6 @@ def prepare_file_analysis(
         used_fallback_plan=False,
         used_intelligence_plan=used_intelligence_plan,
         intelligence_trace=intelligence_trace,
+        clarification=clarification,
+        reject_reasons=reject_reasons,
     )

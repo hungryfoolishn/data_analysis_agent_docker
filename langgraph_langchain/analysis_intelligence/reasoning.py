@@ -44,6 +44,14 @@ class EvidenceRecord(BaseModel):
     method: str = ""
     source_execution_id: Optional[str] = None
     verified: bool = False
+    # --- V1.1 P0.6 additive metric-calculation provenance (never removed; the
+    # existing consumers above are unchanged) ---
+    definition_version: Optional[str] = None
+    # The real calculation trace produced by the Metric Engine (numerator /
+    # denominator aggregates, count kind, policies, group scope).
+    calculation: dict = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+    status: str = "computed"
 
 
 class Claim(BaseModel):

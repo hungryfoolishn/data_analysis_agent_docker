@@ -842,6 +842,14 @@ class _Session:
         self.general_plan = None
         self.file_analysis_fallback = False
         self.file_analysis_intelligence = False
+        # V1.1 P0.6: explicit semantic outcomes (additive session fields).
+        self.pending_clarification = None
+        self.semantic_reject_reasons: tuple[str, ...] = ()
+        import os as _os
+
+        self._bootstrap_enabled = _os.getenv("ANALYSIS_BOOTSTRAP_ENABLED", "1").lower() not in {
+            "0", "false", "no"
+        }
         self.current_runtime_step_id: Optional[str] = None
         self.current_asset_id: Optional[str] = None
         if self.analysis_runtime is not None and source_path:
@@ -864,11 +872,34 @@ class _Session:
                         Path(source_path),
                         goal=user_question,
                         semantic_resolution=coerce_semantic_resolution(semantic_context),
+                        # V1.1 P0.5: semantic bootstrap for semantic-less requests
+                        # (clarify instead of legacy guessing). Explicitly
+                        # switchable; default on for the product session layer.
+                        enable_bootstrap=bool(
+                            getattr(self, "_bootstrap_enabled", True)
+                        ),
                     )
                     self.general_plan = prepared.general_plan
                     self.file_analysis_fallback = prepared.used_fallback_plan
                     self.file_analysis_intelligence = prepared.used_intelligence_plan
                     self.current_asset_id = prepared.asset.asset_id
+                    # V1.1 P0.6: surface explicit CLARIFY/REJECT outcomes on the
+                    # session (additive fields; the plan fields stay None and no
+                    # plan is executed).
+                    self.pending_clarification = prepared.clarification
+                    self.semantic_reject_reasons = prepared.reject_reasons
+                    if prepared.clarification is not None:
+                        self.logger.warning(
+                            "analysis_needs_clarification session=%s questions=%s",
+                            session_id,
+                            prepared.clarification.questions,
+                        )
+                    if prepared.reject_reasons:
+                        self.logger.warning(
+                            "analysis_refused session=%s reasons=%s",
+                            session_id,
+                            prepared.reject_reasons,
+                        )
             except Exception as exc:
                 self.logger.warning(
                     "asset_analysis_plan_failed session=%s error=%s",
