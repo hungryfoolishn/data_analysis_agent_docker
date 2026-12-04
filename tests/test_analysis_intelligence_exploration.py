@@ -1,6 +1,8 @@
 """P4 dynamic exploration & feedback tests (divergent paths, bounded, tracked)."""
 from __future__ import annotations
 
+import pandas as pd
+
 import pytest
 
 from langgraph_langchain.analysis_intelligence.constraints import IntentPlanner
@@ -232,3 +234,31 @@ def test_explored_dimension_respects_declared_metric_boundary(registry):
             input_asset_ids=["asset_sales"],
             asset_columns={"asset_sales": ASSET_COLUMNS["asset_sales"]},
         )
+
+
+def test_no_silent_dimension_binding_when_term_unmatched(registry):
+    """Product-validation G4 regression: exploration must never bind an
+    unrelated candidate when the requested dimension term has no match."""
+    frame = pd.DataFrame(
+        {
+            "department": ["dept_a", "dept_b", "dept_c"] * 80,
+            "defect_id": [f"d{i:03d}" for i in range(240)],
+            "defect_count": [1.0] * 240,
+        }
+    )
+    profile = SchemaProfile(
+        data_asset_id="asset_sales",
+        columns={name: str(dtype) for name, dtype in frame.dtypes.items()},
+        cardinalities={c: int(frame[c].nunique()) for c in frame.columns},
+    )
+    intent = _intent(registry, "每个defect_id的收入是多少", list(frame.columns))
+    assert intent.status is IntentStatus.NEEDS_EXPLORATION
+    decider = ExplorationDecider(registry)
+    question = decider.next_question(intent, data_asset_id="asset_sales")
+    result = SchemaExplorationEngine().explore(question, profile, registry)
+    decider.apply_result(intent, result, data_asset_id="asset_sales")
+    # the identifier column is (correctly) not a dimension candidate; the
+    # intent must be clarified instead of binding candidates[0]
+    unresolved = [d for d in intent.dimensions if d.entity_id is None]
+    assert intent.status is IntentStatus.NEEDS_CLARIFICATION or unresolved
+    assert any("no dimension candidate matching" in a for a in intent.ambiguity)

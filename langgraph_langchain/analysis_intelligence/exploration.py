@@ -250,10 +250,23 @@ class ExplorationDecider:
                     )
             if intent.dimensions and intent.dimensions[0].entity_id is None:
                 term = intent.dimensions[0].term.casefold()
+                # Product-validation fix (G4): never silently bind an unrelated
+                # candidate. When exploration finds no candidate matching the
+                # requested dimension, the intent must be clarified — binding
+                # candidates[0] made "group by X" silently answer "group by Y".
                 resolved = next(
                     (c for c in result.dimension_candidates if c.name.casefold() == term),
-                    result.dimension_candidates[0],
+                    None,
                 )
+                if resolved is None:
+                    intent.status = IntentStatus.NEEDS_CLARIFICATION
+                    intent.ambiguity.append(
+                        f"exploration found no dimension candidate matching requested term {intent.dimensions[0].term!r}"
+                    )
+                    intent.status_reasons.append(
+                        f"exploration {result.exploration_id}: requested dimension not present as a usable dimension"
+                    )
+                    return result.decision
                 intent.dimensions[0] = intent.dimensions[0].model_copy(
                     update={"entity_id": resolved.dimension_id, "resolution_method": "explored", "confidence": resolved.confidence}
                 )

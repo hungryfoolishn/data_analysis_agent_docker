@@ -167,3 +167,29 @@ def test_revision_cannot_rewrite_user_goal():
     with pytest.raises(PlanningBlockedError, match="rewrite the user goal"):
         ledger.assert_goal_unchanged("另一个目标")
     ledger.assert_goal_unchanged("原始目标")  # unchanged goal is accepted
+
+
+def test_user_filters_are_applied_by_the_plan(planner):
+    """Product-validation G3 regression: parsed user filters must become real
+    filter steps, never silently dropped."""
+    intent = _resolve(planner, "amount大于100的每个部门的收入是多少", "i9")
+    assert intent.filters, "resolver should parse the explicit filter"
+    outcome = planner.plan_from_intent(
+        intent, input_asset_ids=["asset_sales"], asset_columns=ASSET_COLUMNS
+    )
+    operations = [s.operation for s in outcome.plan.steps]
+    assert operations == ["inspect", "filter", "group_aggregate"]
+    filter_step = outcome.plan.steps[1]
+    assert filter_step.parameters["column"] == "amount"
+    assert filter_step.parameters["operator"] == "gt"
+    assert filter_step.parameters["value"] == 100.0
+
+
+def test_filter_on_unknown_column_blocks_planning(planner):
+    """An unresolvable filter must block, not silently vanish."""
+    intent = _resolve(planner, "amount大于100的每个部门的收入是多少", "i10")
+    intent.filters["nonexistent_column"] = ">1"
+    with pytest.raises(PlanningBlockedError, match="filter column"):
+        planner.plan_from_intent(
+            intent, input_asset_ids=["asset_sales"], asset_columns=ASSET_COLUMNS
+        )

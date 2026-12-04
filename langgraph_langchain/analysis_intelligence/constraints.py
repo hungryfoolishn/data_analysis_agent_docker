@@ -122,6 +122,34 @@ class IntentPlanner:
                     )
                 elif report.status is CompatibilityStatus.CONDITIONAL:
                     preconditions.extend(report.preconditions)
+        # Product-validation fix (G3): explicit user filters are part of the
+        # analysis semantics. They must be applied by the plan (filter steps)
+        # or block planning — silently dropping them produced wrong numbers.
+        all_asset_columns = {
+            column for columns in asset_columns.values() for column in columns
+        }
+        parsed_filters: list[tuple[str, str, object]] = []
+        for filter_column, raw in intent.filters.items():
+            if filter_column not in all_asset_columns:
+                blocked.append(
+                    f"filter column {filter_column} not present in the asset"
+                )
+                continue
+            raw_stripped = raw.strip()
+            if raw_stripped.startswith(">"):
+                operator = "gt"
+                value: object = raw_stripped[1:].strip()
+            elif raw_stripped.startswith("<"):
+                operator = "lt"
+                value = raw_stripped[1:].strip()
+            else:
+                operator = "eq"
+                value = raw_stripped
+            try:
+                value = float(value)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                pass
+            parsed_filters.append((filter_column, operator, value))
         if blocked:
             raise PlanningBlockedError(blocked)
 
@@ -135,7 +163,7 @@ class IntentPlanner:
             if report.status is not CompatibilityStatus.VALID:
                 raise PlanningBlockedError([f"drill-down blocked: {report.reason}"])
 
-        plan = self._build_plan(intent, input_asset_ids, asset_columns, time_column)
+        plan = self._build_plan(intent, input_asset_ids, asset_columns, time_column, parsed_filters)
         errors = validate_general_plan(plan, asset_columns=asset_columns)
         if errors:
             raise PlanningBlockedError([f"generated plan failed validation: {e}" for e in errors])
@@ -159,6 +187,7 @@ class IntentPlanner:
         input_asset_ids: Sequence[str],
         asset_columns: Mapping[str, Sequence[str]],
         time_column: Optional[str],
+        parsed_filters: Optional[list[tuple[str, str, object]]] = None,
     ) -> GeneralAnalysisPlan:
         asset_id = input_asset_ids[0]
         steps: list[GeneralPlanStep] = []
@@ -197,6 +226,13 @@ class IntentPlanner:
             steps.append(step)
             return step.step_id
 
+        for filter_column, operator, value in parsed_filters or []:
+            previous = add_step(
+                "filter",
+                {"column": filter_column, "operator": operator, "value": value},
+                [previous],
+                f"Apply user filter {filter_column} {operator} {value}",
+            )
         dim_id = intent.dimensions[0].entity_id if intent.dimensions else None
         if intent.analysis_type is AnalysisType.DRILL_DOWN and intent.drill_down:
             # Drill-down is a hierarchical breakdown along the verified
