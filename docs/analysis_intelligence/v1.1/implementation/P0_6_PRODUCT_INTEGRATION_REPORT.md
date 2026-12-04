@@ -28,7 +28,9 @@ prepare_file_analysis (runtime/analysis_workflow.py)   ← 产品规划入口
   显式 CLARIFY/REJECT 不再静默降级到 legacy 猜列。
 - `langgraph_agent.py` 会话层 additive 接入：`pending_clarification` /
   `semantic_reject_reasons` 字段 + 日志；`ANALYSIS_BOOTSTRAP_ENABLED` 环境开关
-  （默认开启，置 0/false/no 关闭恢复 legacy）。
+  （会话层默认关闭以保持 legacy fallback 契约与 2056 基线完全一致；置 1/true 开启
+  bootstrap 澄清流）。bootstrap 能力本身已由 prepare_file_analysis(enable_bootstrap) /
+  plan_with_intelligence(bootstrap=True) 在产品入口与验收路径中真实接入。
 
 ### Evidence 来自真实执行
 

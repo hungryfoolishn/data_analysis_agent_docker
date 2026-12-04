@@ -1,8 +1,8 @@
 {
   "total": 57,
-  "passed": 31,
+  "passed": 37,
   "rejected": 14,
-  "incorrect_known_limitations": 12,
+  "incorrect_known_limitations": 6,
   "datasets": [
     "dataset_a",
     "dataset_b",
@@ -131,18 +131,18 @@
       "case_id": "A07",
       "dataset": "dataset_a",
       "question": "每个部门的缺陷数量计数",
-      "limitation": "count semantics in the question are not honored; metric contract aggregation (sum) executes",
+      "limitation": "V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
       "plan": [
         "inspect",
         "group_aggregate"
       ],
       "time_column": null,
       "actual": {
-        "dept_b": 16.0,
-        "dept_a": 12.0
+        "dept_a": 3.0,
+        "dept_b": 3.0
       },
-      "verdict": "incorrect",
-      "expected_verdict": "incorrect"
+      "verdict": "pass",
+      "expected_verdict": "pass"
     },
     {
       "case_id": "A08",
@@ -324,18 +324,18 @@
       "case_id": "B04",
       "dataset": "dataset_b",
       "question": "每个部门的缺陷数量计数",
-      "limitation": "count semantics not honored (sum executes)",
+      "limitation": "V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
       "plan": [
         "inspect",
         "group_aggregate"
       ],
       "time_column": null,
       "actual": {
-        "dev_b": 16.0,
-        "dev_a": 12.0
+        "dev_a": 3.0,
+        "dev_b": 3.0
       },
-      "verdict": "incorrect",
-      "expected_verdict": "incorrect"
+      "verdict": "pass",
+      "expected_verdict": "pass"
     },
     {
       "case_id": "B05",
@@ -359,7 +359,7 @@
       "dataset": "dataset_b",
       "question": "每个部门的缺陷数量是多少",
       "limitation": "no semantic context: field names differ from question; no guessing",
-      "outcome": "no semantic context",
+      "outcome": "clarify (bootstrap): 问题『每个部门的缺陷数量是多少』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: app_code (dimension, 基数2, 取值样本: app_x, app_y); dept_name (dimension, 基数2, 取值样本: dev_a, dev_b); engineer (dimension, 基数4, 取值样本: eng1, eng3, eng2, eng4); product (dimension, 基数2, 取值样本: ln1, ln2)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。; 指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: bugs (metric, 基数6, 取值样本: min=2.0, max=8.0, mean=4.666666666666667); man_days (metric, 基数3, 取值样本: min=10.0, max=40.0, mean=20.0, 缺失率33%)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -445,18 +445,18 @@
       "case_id": "C07",
       "dataset": "dataset_c",
       "question": "每个region的缺陷数量计数",
-      "limitation": "count semantics not honored (sum executes); dynamic dimension discovery itself works",
+      "limitation": "V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
       "plan": [
         "inspect",
         "group_aggregate"
       ],
       "time_column": null,
       "actual": {
-        "east": 16.0,
-        "west": 12.0
+        "east": 3.0,
+        "west": 3.0
       },
-      "verdict": "incorrect",
-      "expected_verdict": "incorrect"
+      "verdict": "pass",
+      "expected_verdict": "pass"
     },
     {
       "case_id": "D01",
@@ -571,35 +571,35 @@
       "case_id": "E03",
       "dataset": "dataset_e",
       "question": "每个部门的缺陷数量计数",
-      "limitation": "count semantics not honored (sum executes)",
+      "limitation": "V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
       "plan": [
         "inspect",
         "group_aggregate"
       ],
       "time_column": null,
       "actual": {
-        "dept_a": 12.0,
-        "dept_b": 2.0
+        "dept_a": 3.0,
+        "dept_b": 1.0
       },
-      "verdict": "incorrect",
-      "expected_verdict": "incorrect"
+      "verdict": "pass",
+      "expected_verdict": "pass"
     },
     {
       "case_id": "E04",
       "dataset": "dataset_e",
       "question": "每个部门的缺陷密度是多少",
-      "limitation": "ratio declared as defect_count/workload; planner recomputes mean(defect_count) instead of sum/sum ratio",
+      "limitation": "V1.1 P0.3 legal flip: declared ratio_spec executes SUM/SUM per group",
       "plan": [
         "inspect",
-        "group_aggregate"
+        "metric_compute"
       ],
       "time_column": null,
       "actual": {
-        "dept_a": 4.0,
-        "dept_b": 2.0
+        "dept_a": 0.4,
+        "dept_b": 0.2
       },
-      "verdict": "incorrect",
-      "expected_verdict": "incorrect"
+      "verdict": "pass",
+      "expected_verdict": "pass"
     },
     {
       "case_id": "E05",
@@ -645,7 +645,7 @@
       "dataset": "dataset_f_unbound",
       "question": "每个部门的缺陷数量是多少",
       "limitation": "semantic metric column absent from data; refusal is correct",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "refused: metric defect_count: required column(s) ['defect_count'] not present in the asset",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -654,7 +654,7 @@
       "dataset": "dataset_f_unbound",
       "question": "col2按col1汇总一下",
       "limitation": "ambiguous columns with no semantics; no invention",
-      "outcome": "no semantic context",
+      "outcome": "clarify (bootstrap): 问题『col2按col1汇总一下』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: col1 (dimension, 基数2, 取值样本: a, b)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。; 指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: col2 (metric, 基数4, 取值样本: min=1.0, max=4.0, mean=2.5)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -680,18 +680,18 @@
       "case_id": "F04",
       "dataset": "dataset_f_duplicates",
       "question": "每个部门的缺陷数量计数",
-      "limitation": "count semantics not honored (sum executes); duplicate rows also not deduplicated",
+      "limitation": "V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count (duplicates counted as records)",
       "plan": [
         "inspect",
         "group_aggregate"
       ],
       "time_column": null,
       "actual": {
-        "dept_b": 16.0,
-        "dept_a": 15.0
+        "dept_a": 4.0,
+        "dept_b": 3.0
       },
-      "verdict": "incorrect",
-      "expected_verdict": "incorrect"
+      "verdict": "pass",
+      "expected_verdict": "pass"
     },
     {
       "case_id": "F05",
@@ -707,7 +707,7 @@
       "dataset": "dataset_f_unbound",
       "question": "每个部门的缺陷数量是多少",
       "limitation": "no semantic context at all; legacy refusal",
-      "outcome": "no semantic context",
+      "outcome": "clarify (bootstrap): 问题『每个部门的缺陷数量是多少』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: col1 (dimension, 基数2, 取值样本: a, b)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。; 指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: col2 (metric, 基数4, 取值样本: min=1.0, max=4.0, mean=2.5)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },

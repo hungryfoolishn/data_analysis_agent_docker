@@ -1,0 +1,1540 @@
+[
+ {
+  "case_id": "C-01",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "数据集中一共有多少条缺陷记录",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": 6.0,
+  "evidence": {
+   "metric_id": "defect_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "defect_records",
+    "definition_version": "1.1.0",
+    "count_kind": "row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": null,
+    "group_by": null,
+    "input_scope": {
+     "rows": 6
+    },
+    "result": 6.0,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-02",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "每个部门的缺陷记录数",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dept_a": 3.0,
+   "dept_b": 3.0
+  },
+  "evidence": {
+   "metric_id": "defect_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "defect_records",
+    "definition_version": "1.1.0",
+    "count_kind": "row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": null,
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 3.0,
+     "dept_b": 3.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-03",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "每个部门有工作量的记录数",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dept_a": 3.0,
+   "dept_b": 1.0
+  },
+  "evidence": {
+   "metric_id": "with_workload",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:non_null",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "with_workload",
+    "definition_version": "1.1.0",
+    "count_kind": "non_null",
+    "source_field": "workload",
+    "entity_key": null,
+    "condition": null,
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 3.0,
+     "dept_b": 1.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-04",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "数据集中涉及多少个不同的人",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": 5.0,
+  "evidence": {
+   "metric_id": "distinct_people",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:distinct",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "distinct_people",
+    "definition_version": "1.1.0",
+    "count_kind": "distinct",
+    "source_field": "person",
+    "entity_key": "person",
+    "condition": null,
+    "group_by": null,
+    "input_scope": {
+     "rows": 6
+    },
+    "result": 5.0,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-05",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "每个部门各涉及多少个不同的人",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dept_a": 3.0,
+   "dept_b": 3.0
+  },
+  "evidence": {
+   "metric_id": "distinct_people",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:distinct",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "distinct_people",
+    "definition_version": "1.1.0",
+    "count_kind": "distinct",
+    "source_field": "person",
+    "entity_key": "person",
+    "condition": null,
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 3.0,
+     "dept_b": 3.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-06",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "severity为P1的记录有多少条",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": 3.0,
+  "evidence": {
+   "metric_id": "p1_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:conditional_row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "p1_records",
+    "definition_version": "1.1.0",
+    "count_kind": "conditional_row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": {
+     "column": "severity",
+     "op": "eq",
+     "value": "P1"
+    },
+    "group_by": null,
+    "input_scope": {
+     "rows": 6
+    },
+    "result": 3.0,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-07",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "每个部门severity为P1的记录数",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dept_b": 2.0,
+   "dept_a": 1.0
+  },
+  "evidence": {
+   "metric_id": "p1_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:conditional_row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "p1_records",
+    "definition_version": "1.1.0",
+    "count_kind": "conditional_row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": {
+     "column": "severity",
+     "op": "eq",
+     "value": "P1"
+    },
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 1.0,
+     "dept_b": 2.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-08",
+  "category": "count",
+  "dataset": "dataset_f_duplicates",
+  "question": "每个部门的缺陷记录数",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dept_a": 4.0,
+   "dept_b": 3.0
+  },
+  "evidence": {
+   "metric_id": "defect_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "defect_records",
+    "definition_version": "1.1.0",
+    "count_kind": "row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": null,
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 7
+    },
+    "result": {
+     "dept_a": 4.0,
+     "dept_b": 3.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass",
+  "secondary_actual": 5.0
+ },
+ {
+  "case_id": "C-09",
+  "category": "count",
+  "dataset": "dataset_c_large",
+  "question": "数据集涉及多少个不同的缺陷",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": 240.0,
+  "evidence": {
+   "metric_id": "distinct_defects",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:distinct",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "distinct_defects",
+    "definition_version": "1.1.0",
+    "count_kind": "distinct",
+    "source_field": "defect_id",
+    "entity_key": "defect_id",
+    "condition": null,
+    "group_by": null,
+    "input_scope": {
+     "rows": 240
+    },
+    "result": 240.0,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-10",
+  "category": "count",
+  "dataset": "dataset_c_large_no_entity",
+  "question": "数据集涉及多少个不同的缺陷",
+  "expected": "clarify",
+  "clarify_questions": [
+   "metric distinct_defects: distinct count without an entity key; the entity key must be clarified (never degrade to a row count)",
+   "数据集无唯一标识列，未找到候选实体键列；请从以下列中指认实体键（全部列: department, defect_count）"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "C-11",
+  "category": "count",
+  "dataset": "dataset_a",
+  "question": "每个部门每个应用的记录数",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "('dept_a', 'app1')": 2.0,
+   "('dept_b', 'app2')": 2.0,
+   "('dept_a', 'app2')": 1.0,
+   "('dept_b', 'app1')": 1.0
+  },
+  "evidence": {
+   "metric_id": "general_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "general_records",
+    "definition_version": "1.1.0",
+    "count_kind": "row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": null,
+    "group_by": [
+     "department",
+     "application"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "('dept_a', 'app1')": 2.0,
+     "('dept_a', 'app2')": 1.0,
+     "('dept_b', 'app1')": 1.0,
+     "('dept_b', 'app2')": 2.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-12",
+  "category": "count",
+  "dataset": "dataset_f_nulls",
+  "question": "每个region的记录数",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "east": 2.0,
+   "west": 2.0,
+   "(null)": 2.0
+  },
+  "evidence": {
+   "metric_id": "region_records",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "region_records",
+    "definition_version": "1.1.0",
+    "count_kind": "row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": null,
+    "group_by": [
+     "region"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "east": 2.0,
+     "west": 2.0,
+     "(null)": 2.0
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "C-13",
+  "category": "count",
+  "dataset": "dataset_status",
+  "question": "已关闭的缺陷有多少个",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": 4.0,
+  "evidence": {
+   "metric_id": "closed_defects",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:count:conditional_row",
+   "calculation": {
+    "operation": "count",
+    "metric_id": "closed_defects",
+    "definition_version": "1.1.0",
+    "count_kind": "conditional_row",
+    "source_field": null,
+    "entity_key": null,
+    "condition": {
+     "column": "status",
+     "op": "eq",
+     "value": "closed"
+    },
+    "group_by": null,
+    "input_scope": {
+     "rows": 6
+    },
+    "result": 4.0,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-01",
+  "category": "ratio",
+  "dataset": "dataset_a",
+  "question": "整体缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": 0.35,
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defect_count"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": 28.0
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": 80.0
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": null,
+    "input_scope": {
+     "rows": 6
+    },
+    "result": 0.35,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-02",
+  "category": "ratio",
+  "dataset": "dataset_a",
+  "question": "每个部门的缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "dept_a": 0.3,
+   "dept_b": 0.4
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defect_count"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": {
+      "dept_a": 12.0,
+      "dept_b": 16.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "dept_a": 40.0,
+      "dept_b": 40.0
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 0.3,
+     "dept_b": 0.4
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-03",
+  "category": "ratio",
+  "dataset": "dataset_a",
+  "question": "每个部门的平均个人缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "dept_a": 0.31666666666666665,
+   "dept_b": 0.2
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:average_of_ratios",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "average_of_ratios",
+    "expression": {
+     "op": "agg",
+     "func": "mean",
+     "input": {
+      "op": "row_div",
+      "args": [
+       {
+        "op": "column",
+        "column": "defect_count"
+       },
+       {
+        "op": "column",
+        "column": "workload"
+       }
+      ]
+     }
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": {
+      "('dept_a', 'alice')": 3.0,
+      "('dept_a', 'bob')": 5.0,
+      "('dept_a', 'cara')": 4.0,
+      "('dept_b', 'alice')": 6.0,
+      "('dept_b', 'dan')": 2.0,
+      "('dept_b', 'eve')": 8.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "('dept_a', 'alice')": 10.0,
+      "('dept_a', 'bob')": 20.0,
+      "('dept_a', 'cara')": 10.0,
+      "('dept_b', 'alice')": null,
+      "('dept_b', 'dan')": null,
+      "('dept_b', 'eve')": 40.0
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "average_of_ratios"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 0.31666666666666665,
+     "dept_b": 0.2
+    },
+    "warnings": [
+     "excluded 2 entities with zero/undefined denominator (policy=undefined)"
+    ],
+    "status": "computed"
+   },
+   "warnings": [
+    "excluded 2 entities with zero/undefined denominator (policy=undefined)"
+   ],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-04",
+  "category": "ratio",
+  "dataset": "dataset_ratio_demo",
+  "question": "平均个人缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": 0.55,
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:average_of_ratios",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "average_of_ratios",
+    "expression": {
+     "op": "agg",
+     "func": "mean",
+     "input": {
+      "op": "row_div",
+      "args": [
+       {
+        "op": "column",
+        "column": "defects"
+       },
+       {
+        "op": "column",
+        "column": "workload"
+       }
+      ]
+     }
+    },
+    "numerator": {
+     "column": "defects",
+     "aggregation": "sum",
+     "values": 10.0
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": 100.0
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "average_of_ratios"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": null,
+    "input_scope": {
+     "rows": 2
+    },
+    "result": 0.55,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-05",
+  "category": "ratio",
+  "dataset": "dataset_ratio_demo",
+  "question": "整体缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": 0.18181818181818182,
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defects"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defects",
+     "aggregation": "sum",
+     "values": 20.0
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": 110.0
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": null,
+    "input_scope": {
+     "rows": 2
+    },
+    "result": 0.18181818181818182,
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-06",
+  "category": "ratio",
+  "dataset": "dataset_e",
+  "question": "每个部门的缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "dept_a": 0.4,
+   "dept_b": 0.2
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defect_count"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": {
+      "dept_a": 12.0,
+      "dept_b": 2.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "dept_a": 30.0,
+      "dept_b": 10.0
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 4
+    },
+    "result": {
+     "dept_a": 0.4,
+     "dept_b": 0.2
+    },
+    "warnings": [],
+    "status": "computed"
+   },
+   "warnings": [],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-07",
+  "category": "ratio",
+  "dataset": "dataset_e",
+  "question": "每个部门的平均个人缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "dept_a": 0.275,
+   "dept_b": 0.2
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:average_of_ratios",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "average_of_ratios",
+    "expression": {
+     "op": "agg",
+     "func": "mean",
+     "input": {
+      "op": "row_div",
+      "args": [
+       {
+        "op": "column",
+        "column": "defect_count"
+       },
+       {
+        "op": "column",
+        "column": "workload"
+       }
+      ]
+     }
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": {
+      "0": 3.0,
+      "1": 5.0,
+      "2": 4.0,
+      "3": 2.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "0": 10.0,
+      "1": 20.0,
+      "2": 0.0,
+      "3": 10.0
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "average_of_ratios"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 4
+    },
+    "result": {
+     "dept_a": 0.275,
+     "dept_b": 0.2
+    },
+    "warnings": [
+     "excluded 1 individuals with zero/undefined denominator (policy=undefined)"
+    ],
+    "status": "computed"
+   },
+   "warnings": [
+    "excluded 1 individuals with zero/undefined denominator (policy=undefined)"
+   ],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-08",
+  "category": "ratio",
+  "dataset": "dataset_a",
+  "question": "每个部门的缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "dept_a": 0.3,
+   "dept_b": 0.2
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defect_count"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": {
+      "dept_a": 12.0,
+      "dept_b": 8.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "dept_a": 40.0,
+      "dept_b": 40.0
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "exclude_rows_with_null_denominator",
+    "group_by": [
+     "department"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "dept_a": 0.3,
+     "dept_b": 0.2
+    },
+    "warnings": [
+     "excluded 2 rows with null denominator (exclude_rows_with_null_denominator)"
+    ],
+    "status": "computed"
+   },
+   "warnings": [
+    "excluded 2 rows with null denominator (exclude_rows_with_null_denominator)"
+   ],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-09",
+  "category": "ratio",
+  "dataset": "dataset_c",
+  "question": "每个部门每个region的缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "('dept_a', 'east')": 0.26666666666666666,
+   "('dept_a', 'west')": 0.4,
+   "('dept_b', 'east')": 0.2,
+   "('dept_b', 'west')": null
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defect_count"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defect_count",
+     "aggregation": "sum",
+     "values": {
+      "('dept_a', 'east')": 8.0,
+      "('dept_a', 'west')": 4.0,
+      "('dept_b', 'east')": 8.0,
+      "('dept_b', 'west')": 8.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "('dept_a', 'east')": 30.0,
+      "('dept_a', 'west')": 10.0,
+      "('dept_b', 'east')": 40.0,
+      "('dept_b', 'west')": null
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": [
+     "department",
+     "region"
+    ],
+    "input_scope": {
+     "rows": 6
+    },
+    "result": {
+     "('dept_a', 'east')": 0.26666666666666666,
+     "('dept_a', 'west')": 0.4,
+     "('dept_b', 'east')": 0.2,
+     "('dept_b', 'west')": null
+    },
+    "warnings": [
+     "denominator undefined for group ('dept_b', 'west')"
+    ],
+    "status": "computed"
+   },
+   "warnings": [
+    "denominator undefined for group ('dept_b', 'west')"
+   ],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-10",
+  "category": "ratio",
+  "dataset": "dataset_a",
+  "question": "平均缺陷密度是多少",
+  "expected": "clarify",
+  "clarify_questions": [
+   "metric defect_density: ratio declared without an explicit ratio_policy (ratio_of_sums vs average_of_ratios); clarify before planning"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "R-11",
+  "category": "ratio",
+  "dataset": "dataset_zero_den",
+  "question": "每个部门的缺陷密度是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "metric_compute"
+  ],
+  "actual": {
+   "X": null,
+   "Y": 0.2
+  },
+  "evidence": {
+   "metric_id": "defect_density",
+   "definition_version": "1.1.0",
+   "method": "metric_engine:ratio:ratio_of_sums",
+   "calculation": {
+    "operation": "ratio",
+    "metric_id": "defect_density",
+    "definition_version": "1.1.0",
+    "ratio_policy": "ratio_of_sums",
+    "expression": {
+     "op": "div",
+     "args": [
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "defects"
+      },
+      {
+       "op": "agg",
+       "func": "sum",
+       "column": "workload"
+      }
+     ]
+    },
+    "numerator": {
+     "column": "defects",
+     "aggregation": "sum",
+     "values": {
+      "X": 8.0,
+      "Y": 2.0
+     }
+    },
+    "denominator": {
+     "column": "workload",
+     "aggregation": "sum",
+     "values": {
+      "X": 0.0,
+      "Y": 10.0
+     }
+    },
+    "calculation": {
+     "operator": "divide",
+     "policy": "ratio_of_sums"
+    },
+    "zero_denominator_policy": "undefined",
+    "null_policy": "include_null_denominator_rows",
+    "group_by": [
+     "dept"
+    ],
+    "input_scope": {
+     "rows": 3
+    },
+    "result": {
+     "X": null,
+     "Y": 0.2
+    },
+    "warnings": [
+     "zero denominator for group X; ratio undefined"
+    ],
+    "status": "computed"
+   },
+   "warnings": [
+    "zero denominator for group X; ratio undefined"
+   ],
+   "status": "computed"
+  },
+  "verdict": "pass"
+ },
+ {
+  "case_id": "R-12",
+  "category": "ratio",
+  "dataset": "dataset_f_unbound",
+  "question": "缺陷密度是多少",
+  "expected": "reject",
+  "reject_reasons": [
+   "metric defect_density: required column(s) ['defect_count', 'workload'] not present in the asset"
+  ],
+  "verdict": "reject",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-01",
+  "category": "bootstrap",
+  "dataset": "dataset_a",
+  "question": "每个部门的缺陷数量是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dept_b": 16.0,
+   "dept_a": 12.0
+  },
+  "evidence": {},
+  "verdict": "pass"
+ },
+ {
+  "case_id": "B-02",
+  "category": "bootstrap",
+  "dataset": "dataset_b",
+  "question": "每个部门的缺陷数量是多少",
+  "expected": "pass",
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dev_b": 16.0,
+   "dev_a": 12.0
+  },
+  "evidence": {},
+  "verdict": "pass"
+ },
+ {
+  "case_id": "B-03",
+  "category": "bootstrap",
+  "dataset": "dataset_f_unbound",
+  "question": "每个部门的缺陷数量是多少",
+  "expected": "clarify",
+  "clarify_questions": [
+   "问题『每个部门的缺陷数量是多少』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: col1 (dimension, 基数2, 取值样本: a, b)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: col2 (metric, 基数4, 取值样本: min=1.0, max=4.0, mean=2.5)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-04",
+  "category": "bootstrap",
+  "dataset": "dataset_x_anon",
+  "question": "每个部门的缺陷数量是多少",
+  "expected": "clarify",
+  "clarify_questions": [
+   "问题『每个部门的缺陷数量是多少』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: x_17 (dimension, 基数2, 取值样本: g1, g2)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: x_18 (metric, 基数4, 取值样本: min=1.0, max=4.0, mean=2.5)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-05",
+  "category": "bootstrap",
+  "dataset": "dataset_c_region_code",
+  "question": "按区域统计订单数",
+  "expected": "clarify",
+  "clarify_questions": [
+   "问题『按区域统计订单数』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: application (dimension, 基数2, 取值样本: app1, app2); channel (dimension, 基数2, 取值样本: c1, c2); customer_type (dimension, 基数2, 取值样本: new, old); department (dimension, 基数2, 取值样本: dept_a, dept_b); person (dimension, 基数5, 取值样本: alice, bob, cara, dan, eve); product_line (dimension, 基数2, 取值样本: line_x, line_y); region_code (dimension, 基数2, 取值样本: E, W); severity (dimension, 基数3, 取值样本: P1, P2, P3)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: defect_count (metric, 基数6, 取值样本: min=2.0, max=8.0, mean=4.666666666666667); workload (metric, 基数3, 取值样本: min=10.0, max=40.0, mean=20.0, 缺失率33%)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-06",
+  "category": "bootstrap",
+  "dataset": "dataset_c_control",
+  "question": "按区域统计缺陷数量",
+  "expected": "clarify",
+  "clarify_questions": [
+   "问题『按区域统计缺陷数量』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: application (dimension, 基数2, 取值样本: app1, app2); channel (dimension, 基数2, 取值样本: c1, c2); customer_type (dimension, 基数2, 取值样本: new, old); department (dimension, 基数2, 取值样本: dept_a, dept_b); person (dimension, 基数5, 取值样本: alice, bob, cara, dan, eve); product_line (dimension, 基数2, 取值样本: line_x, line_y); severity (dimension, 基数3, 取值样本: P1, P2, P3)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: defect_count (metric, 基数6, 取值样本: min=2.0, max=8.0, mean=4.666666666666667); workload (metric, 基数3, 取值样本: min=10.0, max=40.0, mean=20.0, 缺失率33%)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-07",
+  "category": "bootstrap",
+  "dataset": "dataset_a",
+  "question": "缺陷数量是多少",
+  "expected": "clarify",
+  "clarify_questions": [
+   "问题『缺陷数量是多少』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: application (dimension, 基数2, 取值样本: app1, app2); department (dimension, 基数2, 取值样本: dept_a, dept_b); person (dimension, 基数5, 取值样本: alice, bob, cara, dan, eve); product_line (dimension, 基数2, 取值样本: line_x, line_y); severity (dimension, 基数3, 取值样本: P1, P2, P3)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: defect_count (metric, 基数6, 取值样本: min=2.0, max=8.0, mean=4.666666666666667); workload (metric, 基数3, 取值样本: min=10.0, max=40.0, mean=20.0, 缺失率33%)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true,
+  "metric_candidates": [
+   {
+    "column": "defect_count",
+    "role": "metric",
+    "dtype": "int64",
+    "cardinality": 6,
+    "null_ratio": 0.0,
+    "samples": [
+     "min=2.0",
+     "max=8.0",
+     "mean=4.666666666666667"
+    ],
+    "matched_question_term": null,
+    "provenance": "rule_inference",
+    "trust_level": "inferred"
+   },
+   {
+    "column": "workload",
+    "role": "metric",
+    "dtype": "float64",
+    "cardinality": 3,
+    "null_ratio": 0.333333,
+    "samples": [
+     "min=10.0",
+     "max=40.0",
+     "mean=20.0"
+    ],
+    "matched_question_term": null,
+    "provenance": "rule_inference",
+    "trust_level": "inferred"
+   }
+  ]
+ },
+ {
+  "case_id": "B-08",
+  "category": "bootstrap",
+  "dataset": "dataset_alias_conflict",
+  "question": "缺陷数量是多少",
+  "expected": "clarify",
+  "clarify_questions": [
+   "metric bug_count: alias '缺陷数量' already owned by metric defects"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-09",
+  "category": "bootstrap",
+  "dataset": "dataset_c",
+  "question": "按region统计缺陷数量",
+  "expected": "clarify",
+  "clarify_questions": [
+   "问题『按region统计缺陷数量』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: region (dimension, 基数2, 取值样本: east, west); application (dimension, 基数2, 取值样本: app1, app2); channel (dimension, 基数2, 取值样本: c1, c2); customer_type (dimension, 基数2, 取值样本: new, old); department (dimension, 基数2, 取值样本: dept_a, dept_b); person (dimension, 基数5, 取值样本: alice, bob, cara, dan, eve); product_line (dimension, 基数2, 取值样本: line_x, line_y); severity (dimension, 基数3, 取值样本: P1, P2, P3)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: defect_count (metric, 基数6, 取值样本: min=2.0, max=8.0, mean=4.666666666666667); workload (metric, 基数3, 取值样本: min=10.0, max=40.0, mean=20.0, 缺失率33%)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "verdict": "clarify",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-10",
+  "category": "bootstrap",
+  "dataset": "dataset_b",
+  "question": "用 bugs 列统计每个部门的缺陷数量",
+  "expected": "pass",
+  "clarify_questions": [
+   "问题『用 bugs 列统计每个部门的缺陷数量』中的维度字段未确认。候选维度列（INFERRED，需确认后才会执行）: app_code (dimension, 基数2, 取值样本: app_x, app_y); dept_name (dimension, 基数2, 取值样本: dev_a, dev_b); engineer (dimension, 基数4, 取值样本: eng1, eng3, eng2, eng4); product (dimension, 基数2, 取值样本: ln1, ln2)。请指认维度列（回复 dimension=<列名>），不确认则不产出数值。",
+   "指标字段未确认。候选指标列（INFERRED，需确认后才会执行）: bugs (metric, 基数6); man_days (metric, 基数3, 取值样本: min=10.0, max=40.0, mean=20.0, 缺失率33%)。请指认指标列（回复 metric=<列名> 或 '用 <列> 列'）。"
+  ],
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "actual": {
+   "dev_b": 16.0,
+   "dev_a": 12.0
+  },
+  "evidence": {},
+  "verdict": "pass"
+ },
+ {
+  "case_id": "B-11",
+  "category": "bootstrap",
+  "dataset": "dataset_f_unbound",
+  "question": "每个部门的缺陷数量是多少",
+  "expected": "reject",
+  "reject_reasons": [
+   "metric defect_count: required column(s) ['defect_count'] not present in the asset"
+  ],
+  "verdict": "reject",
+  "no_numeric_output": true
+ },
+ {
+  "case_id": "B-12",
+  "category": "bootstrap",
+  "dataset": "dataset_a",
+  "question": "每个部门的缺陷数量是多少",
+  "expected": "pass",
+  "snapshot_reused": true,
+  "plan": [
+   "inspect",
+   "group_aggregate"
+  ],
+  "plan_stable": true,
+  "actual": {
+   "dept_b": 16.0,
+   "dept_a": 12.0
+  },
+  "evidence": {},
+  "verdict": "pass"
+ }
+]

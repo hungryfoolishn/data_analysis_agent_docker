@@ -484,9 +484,24 @@ def plan_with_intelligence(
     if bridge.ambiguities:
         # Ambiguity (e.g. alias conflict, missing ratio policy) is never resolved
         # by silently picking one candidate.
+        questions = list(bridge.ambiguities)
+        if any("entity key" in q for q in questions):
+            # C-10: distinct count without an entity key must surface the
+            # candidate key columns (never degrade to a row count).
+            from langgraph_langchain.runtime.analysis_operations import build_data_profile
+
+            profile = build_data_profile(profile_frame, asset_id=asset_id)
+            candidate_keys = list(profile.candidate_keys or [])
+            if candidate_keys:
+                questions.append(f"候选实体键列: {', '.join(candidate_keys)}")
+            else:
+                questions.append(
+                    "数据集无唯一标识列，未找到候选实体键列；请从以下列中指认实体键（全部列: "
+                    + ", ".join(str(c) for c in profile_frame.columns) + "）"
+                )
         trace.append("metric ambiguity detected; clarify required")
         return IntelligenceClarifyOutcome(
-            questions=list(bridge.ambiguities),
+            questions=questions,
             trace=trace,
         )
     if not bridge.registry.trusted_metrics():

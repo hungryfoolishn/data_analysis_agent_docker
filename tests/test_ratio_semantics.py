@@ -240,3 +240,31 @@ def test_ratio_with_missing_column_rejected():
     assert isinstance(outcome, IntelligenceRejectOutcome)
     text = " ".join(outcome.reasons)
     assert "defect_count" in text
+
+
+# --------------------------------------------- cross-domain (blueprint §12) --
+
+def test_sales_domain_uses_same_engine_and_code_path():
+    """Sales conversion_rate runs the SAME metric_compute/MetricEngine path as
+    the R&D defect density: domain difference lives only in the contract."""
+    frame = pd.DataFrame({
+        "region_name": ["east", "east", "west"],
+        "orders": [10.0, 5.0, 8.0],
+        "visits": [100.0, 50.0, 40.0],
+    })
+    sales_spec = {
+        "numerator": {"column": "orders", "aggregation": "sum"},
+        "denominator": {"column": "visits", "aggregation": "sum"},
+        "ratio_policy": "ratio_of_sums",
+    }
+    out = execute_analysis_operation(
+        frame, operation="metric_compute",
+        parameters={"metric_id": "conversion_rate", "ratio_spec": sales_spec,
+                    "group_by": "region_name"},
+    )
+    grouped = dict(zip(out.iloc[:, 0], out.iloc[:, -1]))
+    assert math.isclose(grouped["east"], 15.0 / 150.0, abs_tol=1e-9)  # 0.1
+    assert math.isclose(grouped["west"], 8.0 / 40.0, abs_tol=1e-9)    # 0.2
+    evidence = metric_evidence_from_frame(out)
+    assert evidence["metric_id"] == "conversion_rate"
+    assert evidence["ratio_policy"] == "ratio_of_sums"

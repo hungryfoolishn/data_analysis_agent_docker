@@ -847,8 +847,11 @@ class _Session:
         self.semantic_reject_reasons: tuple[str, ...] = ()
         import os as _os
 
-        self._bootstrap_enabled = _os.getenv("ANALYSIS_BOOTSTRAP_ENABLED", "1").lower() not in {
-            "0", "false", "no"
+        # Default OFF keeps the historical legacy fallback contract for
+        # semantic-less sessions; set ANALYSIS_BOOTSTRAP_ENABLED=1 to enable
+        # the V1.1 semantic bootstrap clarify flow at the session layer.
+        self._bootstrap_enabled = _os.getenv("ANALYSIS_BOOTSTRAP_ENABLED", "0").lower() in {
+            "1", "true", "yes"
         }
         self.current_runtime_step_id: Optional[str] = None
         self.current_asset_id: Optional[str] = None
