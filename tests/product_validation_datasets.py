@@ -144,6 +144,69 @@ def dataset_f_unbound() -> pd.DataFrame:
     })
 
 
+# ------------------------------------------------ P0 datasets (V1.1) --------
+# Literal data fixed by docs/analysis_intelligence/v1.1/P0_GROUND_TRUTH_AND_ACCEPTANCE.md
+# section 1. Values are hand-computed there; never regenerate from system output.
+
+
+def dataset_status() -> pd.DataFrame:
+    """P0 dataset_status: conditional counting (status)."""
+    return pd.DataFrame({
+        "dept": ["dept_a", "dept_a", "dept_a", "dept_b", "dept_b", "dept_b"],
+        "person": ["alice", "bob", "cara", "dan", "eve", "alice"],
+        "defect_id": ["d1", "d2", "d3", "d4", "d5", "d6"],
+        "status": ["closed", "open", "closed", "closed", "open", "closed"],
+        "severity": ["P1", "P2", "P2", "P1", "P1", "P3"],
+    })
+
+
+def dataset_ratio_demo() -> pd.DataFrame:
+    """P0 dataset_ratio_demo: classic ratio-policy divergence example."""
+    return pd.DataFrame({
+        "person": ["A", "B"],
+        "defects": [10, 10],
+        "workload": [100.0, 10.0],
+    })
+
+
+def dataset_zero_den() -> pd.DataFrame:
+    """P0 dataset_zero_den: whole-group zero denominator."""
+    return pd.DataFrame({
+        "dept": ["X", "X", "Y"],
+        "defects": [5, 3, 2],
+        "workload": [0.0, 0.0, 10.0],
+    })
+
+
+def dataset_alias_conflict() -> pd.DataFrame:
+    """P0 dataset_alias_conflict: two columns both matching the metric alias."""
+    return pd.DataFrame({
+        "dept": ["dept_a", "dept_b"],
+        "defects": [3, 5],
+        "bug_count": [30, 50],
+    })
+
+
+def dataset_c_large_no_entity() -> pd.DataFrame:
+    """P0: C-large without the defect_id column (distinct count has no key)."""
+    return dataset_c_large().drop(columns=["defect_id"])
+
+
+def dataset_c_region_code() -> pd.DataFrame:
+    """P0: C variant whose dynamic dimension is the encoded region_code (E/W)."""
+    frame = dataset_c().rename(columns={"region": "region_code"})
+    frame["region_code"] = ["E", "E", "W", "W", "E", "W"]
+    return frame
+
+
+def dataset_x_anon() -> pd.DataFrame:
+    """P0: anonymous fields (x_17/x_18) with no naming hints."""
+    return pd.DataFrame({
+        "x_17": ["g1", "g1", "g2", "g2"],
+        "x_18": [1.0, 2.0, 3.0, 4.0],
+    })
+
+
 # ------------------------------------------------------- semantic resolutions
 
 _A_RESOLUTION = {
@@ -531,6 +594,13 @@ def dataset_factory(name: str):
         "dataset_f_duplicates": dataset_f_duplicates,
         "dataset_f_unbound": dataset_f_unbound,
         "dataset_g": dataset_g,
+        "dataset_status": dataset_status,
+        "dataset_ratio_demo": dataset_ratio_demo,
+        "dataset_zero_den": dataset_zero_den,
+        "dataset_alias_conflict": dataset_alias_conflict,
+        "dataset_c_large_no_entity": dataset_c_large_no_entity,
+        "dataset_c_region_code": dataset_c_region_code,
+        "dataset_x_anon": dataset_x_anon,
     }[name]
 
 
