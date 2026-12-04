@@ -24,6 +24,9 @@ import pandas as pd
 import pytest
 
 from langgraph_langchain.analysis_intelligence.integration import (
+    IntelligenceClarifyOutcome,
+    IntelligencePlanOutcome,
+    IntelligenceRejectOutcome,
     coerce_semantic_resolution,
     plan_with_intelligence,
 )
@@ -57,12 +60,18 @@ def _run_case(case):
         return "rejected", details
 
     outcome = plan_with_intelligence(
-        case.question,
-        asset_id="benchmark_asset",
-        asset_columns={"benchmark_asset": list(frame.columns)},
-        resolution=resolution,
-        profile_frame=frame,
-    )
+            case.question,
+            asset_id="benchmark_asset",
+            asset_columns={"benchmark_asset": list(frame.columns)},
+            resolution=resolution,
+            profile_frame=frame,
+        )
+    if isinstance(outcome, IntelligenceClarifyOutcome):
+        details["outcome"] = "clarify: " + "; ".join(outcome.questions)
+        return "rejected", details
+    if isinstance(outcome, IntelligenceRejectOutcome):
+        details["outcome"] = "refused: " + "; ".join(outcome.reasons)
+        return "rejected", details
     if outcome is None:
         details["outcome"] = "intelligence chain refused to plan"
         return "rejected", details
@@ -273,19 +282,20 @@ def test_identifier_column_divergence_pair():
     assert verdict == "rejected"
 
 
-def test_count_cases_are_known_limitations():
-    """All count-semantics cases must be classified incorrect (not pass):
-    question-level count semantics are currently not honored."""
+def test_count_cases_flip_to_pass_with_structured_count_semantics():
+    """V1.1 P0.2 documented legal flip: explicit 计数 phrasing now executes a
+    deterministic row count (see P0_BASELINE / blueprint §14)."""
     count_cases = [c for c in CASES if c.case_id in {"A07", "B04", "C07", "E03", "F04"}]
     assert len(count_cases) == 5
     for case in count_cases:
-        assert case.expected_verdict == "incorrect"
+        assert case.expected_verdict == "pass"
+        verdict, details = _run_case(case)
+        assert verdict == "pass", (case.case_id, details)
 
 
-def test_ratio_case_is_known_limitation():
-    """The ratio (defect density) case must remain classified incorrect:
-    the planner computes mean(defect_count), not SUM(numerator)/SUM(denominator)."""
+def test_ratio_case_executes_declared_ratio_policy():
+    """V1.1 P0.3 documented legal flip: the declared ratio_spec executes
+    SUM(numerator)/SUM(denominator) per group, not mean(defect_count)."""
     case = next(c for c in CASES if c.case_id == "E04")
     verdict, details = _run_case(case)
-    assert verdict == "incorrect"
-    assert details["plan"][-1]["agg"] == "mean" if isinstance(details.get("plan")[-1], dict) else True
+    assert verdict == "pass", details

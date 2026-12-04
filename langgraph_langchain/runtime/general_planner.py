@@ -27,6 +27,9 @@ PLAN_OPERATIONS = {
     # transform kind, columns, frequency and semantics; execution dispatches
     # to analysis_operations._macro_transform.
     "macro_transform": {"min_inputs": 1, "max_inputs": 1, "output": "dataframe"},
+    # V1.1 P0.3: deterministic metric execution (structured ratio_spec derived
+    # from a trusted MetricContract; never an LLM-generated formula).
+    "metric_compute": {"min_inputs": 1, "max_inputs": 1, "output": "dataframe"},
 }
 
 OperationName = Literal[
@@ -41,6 +44,7 @@ OperationName = Literal[
     "data_quality",
     "summarize",
     "macro_transform",
+    "metric_compute",
 ]
 ExpectedOutput = Literal["dataframe", "metric", "chart"]
 
@@ -106,19 +110,44 @@ def _valid_parameters(operation: str, parameters: Mapping[str, Any]) -> list[str
         group_by = parameters.get("group_by")
         metric = parameters.get("metric")
         agg = parameters.get("agg")
+        count_kind = parameters.get("count_kind")
+        count_kinds = {"row", "non_null", "distinct", "conditional_row"}
+        group_by_optional = count_kind in count_kinds  # scalar counts allowed
         group_by_valid = (
             isinstance(group_by, str) and bool(group_by)
         ) or (
             isinstance(group_by, list)
             and bool(group_by)
             and all(isinstance(item, str) and bool(item) for item in group_by)
-        )
+        ) or (group_by is None and group_by_optional)
         if not group_by_valid:
             errors.append("group_aggregate requires group_by")
-        if not isinstance(metric, str) or not metric:
-            errors.append("group_aggregate requires metric")
-        if agg not in {"sum", "mean", "count", "min", "max"}:
-            errors.append("group_aggregate agg is not allowed")
+        if count_kind is not None:
+            if count_kind not in count_kinds:
+                errors.append("group_aggregate count_kind is not allowed")
+            elif count_kind in {"non_null", "distinct"} and (
+                not isinstance(metric, str) or not metric
+            ):
+                errors.append(
+                    f"group_aggregate count_kind {count_kind} requires metric"
+                )
+            condition = parameters.get("condition")
+            if count_kind == "conditional_row":
+                if not isinstance(condition, dict) or not isinstance(
+                    condition.get("column"), str
+                ) or condition.get("op") not in {
+                    "eq", "ne", "gt", "gte", "lt", "lte", "in"
+                }:
+                    errors.append(
+                        "group_aggregate conditional_row requires a restricted condition"
+                    )
+            elif condition is not None:
+                errors.append("group_aggregate condition is only valid for conditional_row")
+        else:
+            if not isinstance(metric, str) or not metric:
+                errors.append("group_aggregate requires metric")
+            if agg not in {"sum", "mean", "count", "min", "max"}:
+                errors.append("group_aggregate agg is not allowed")
     elif operation == "sort":
         if not isinstance(parameters.get("by"), str):
             errors.append("sort requires by")
@@ -163,6 +192,51 @@ def _valid_parameters(operation: str, parameters: Mapping[str, Any]) -> list[str
         window = parameters.get("window")
         if window is not None and not (isinstance(window, int) and window >= 2):
             errors.append("macro_transform window must be integer >= 2")
+    elif operation == "metric_compute":
+        metric_id = parameters.get("metric_id")
+        if not isinstance(metric_id, str) or not metric_id:
+            errors.append("metric_compute requires metric_id")
+        ratio_spec = parameters.get("ratio_spec")
+        allowed_ratio_keys = {
+            "numerator", "denominator", "ratio_policy", "entity_grain",
+            "zero_denominator_policy", "null_policy", "unit",
+        }
+        if not isinstance(ratio_spec, dict):
+            errors.append("metric_compute requires a structured ratio_spec")
+        else:
+            for side in ("numerator", "denominator"):
+                operand = ratio_spec.get(side)
+                if (
+                    not isinstance(operand, dict)
+                    or not isinstance(operand.get("column"), str)
+                    or operand.get("aggregation") not in {"sum", "mean"}
+                ):
+                    errors.append(
+                        f"metric_compute ratio_spec {side} must be a column+sum/mean leaf"
+                    )
+            if ratio_spec.get("ratio_policy") not in {"ratio_of_sums", "average_of_ratios"}:
+                errors.append(
+                    "metric_compute ratio_policy must be explicit "
+                    "(ratio_of_sums or average_of_ratios)"
+                )
+            if (
+                ratio_spec.get("ratio_policy") == "average_of_ratios"
+                and not isinstance(ratio_spec.get("entity_grain"), str)
+            ):
+                errors.append("metric_compute average_of_ratios requires entity_grain")
+            unexpected = set(ratio_spec) - allowed_ratio_keys
+            if unexpected:
+                errors.append(f"metric_compute ratio_spec has unknown keys: {sorted(unexpected)}")
+        group_by = parameters.get("group_by")
+        group_by_valid = (
+            isinstance(group_by, str) and bool(group_by)
+        ) or (
+            isinstance(group_by, list)
+            and bool(group_by)
+            and all(isinstance(item, str) and bool(item) for item in group_by)
+        ) or group_by is None
+        if not group_by_valid:
+            errors.append("metric_compute group_by must be a column, list or null")
     return errors
 
 

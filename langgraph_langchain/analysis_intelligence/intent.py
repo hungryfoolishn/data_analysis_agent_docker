@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from langgraph_langchain.analysis_intelligence.semantic_contracts import (
     CompatibilityStatus,
     CompatibilityValidator,
+    CountKind,
     MetricContract,
     SemanticRegistry,
 )
@@ -120,6 +121,10 @@ class AnalysisIntent(BaseModel):
     constraints: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     ambiguity: list[str] = Field(default_factory=list)
+    # V1.1 P0.2: explicit user count semantics ("计数/多少条/记录数"). The user
+    # question can request counting explicitly; the metric contract's declared
+    # count_spec always takes precedence over this request.
+    count_request: Optional[CountKind] = None
     status: IntentStatus = IntentStatus.NEEDS_CLARIFICATION
     status_reasons: list[str] = Field(default_factory=list)
 
@@ -162,6 +167,15 @@ class IntentResolver:
         reasons: list[str] = []
         assumptions: list[str] = []
         ambiguity: list[str] = []
+
+        # --- explicit count request (V1.1 P0.2) ---
+        # The user may explicitly ask for counting. Chinese keywords never map
+        # to distinct counts on their own: an explicit 计数/count phrasing is
+        # interpreted as a ROW count request; distinct counts require a declared
+        # entity key in the metric contract (or an explicit clarification).
+        count_request: Optional[CountKind] = None
+        if re.search(r"计数|\bcount\b|多少条|记录数|行数|有多少条|有多少个", lowered):
+            count_request = CountKind.ROW
 
         # --- analysis type ---
         analysis_type: Optional[AnalysisType] = None
@@ -368,6 +382,7 @@ class IntentResolver:
             time=time_spec,
             ranking=ranking,
             drill_down=drill,
+            count_request=count_request,
             constraints=constraints,
             assumptions=assumptions,
             ambiguity=ambiguity,

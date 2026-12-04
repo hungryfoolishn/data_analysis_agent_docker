@@ -319,9 +319,15 @@ _E_RESOLUTION = {
          "execution_ref": {"column": "workload", "aggregation": "average"}},
         # defect_density is declared as a RATIO metric; ground truth is
         # SUM(defect_count)/SUM(workload) per group (documented definition).
+        # V1.1 P0.3: the ratio policy and both operands are now declared
+        # explicitly (the historical execution_ref carried the numerator only,
+        # which is exactly the F-9 semantic gap this benchmark documents).
         {"id": "defect_density", "name": "defect_density", "display_name": "缺陷密度",
          "additivity": "non_additive", "allowed_dimensions": ["department"],
-         "execution_ref": {"column": "defect_count", "aggregation": "ratio"}},
+         "execution_ref": {"column": "defect_count", "aggregation": "ratio",
+           "ratio_spec": {"numerator": {"column": "defect_count", "aggregation": "sum"},
+                          "denominator": {"column": "workload", "aggregation": "sum"},
+                          "ratio_policy": "ratio_of_sums"}}},
     ],
     "dimensions": [
         {"id": "department", "display_name": "部门", "source_field": "department",
@@ -438,8 +444,8 @@ CASES: list[BenchmarkCase] = [
                   expected={"P1": 13.0, "P2": 9.0, "P3": 6.0}),
     BenchmarkCase("A06", "dataset_a", "每个部门的工作量是多少", "A", "pass",
                   expected={"dept_a": 40.0 / 3.0, "dept_b": 40.0}),  # nulls excluded by mean
-    BenchmarkCase("A07", "dataset_a", "每个部门的缺陷数量计数", "A", "incorrect",
-                  limitation="count semantics in the question are not honored; metric contract aggregation (sum) executes",
+    BenchmarkCase("A07", "dataset_a", "每个部门的缺陷数量计数", "A", "pass",
+                  limitation="V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
                   expected={"dept_a": 3.0, "dept_b": 3.0}),
     BenchmarkCase("A08", "dataset_a", "部门缺陷数量排名前2名", "A", "pass",
                   expected_ranking=(("dept_b", 16.0), ("dept_a", 12.0)),
@@ -469,8 +475,8 @@ CASES: list[BenchmarkCase] = [
     BenchmarkCase("B03", "dataset_b", "部门缺陷数量排名前2名", "B", "pass",
                   expected_ranking=(("dev_b", 16.0), ("dev_a", 12.0)),
                   expected_shape="ranking"),
-    BenchmarkCase("B04", "dataset_b", "每个部门的缺陷数量计数", "B", "incorrect",
-                  limitation="count semantics not honored (sum executes)",
+    BenchmarkCase("B04", "dataset_b", "每个部门的缺陷数量计数", "B", "pass",
+                  limitation="V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
                   expected={"dev_a": 3.0, "dev_b": 3.0}),
     BenchmarkCase("B05", "dataset_b", "每个部门的工作量是多少", "B", "pass",
                   expected={"dev_a": 40.0 / 3.0, "dev_b": 40.0}),
@@ -490,8 +496,8 @@ CASES: list[BenchmarkCase] = [
                   limitation="control: region column absent; refusing is correct"),
     BenchmarkCase("C06", "dataset_c_large", "每个defect_id的缺陷数量是多少", "C", "rejected",
                   limitation="identifier column must never be silently bound as a dimension"),
-    BenchmarkCase("C07", "dataset_c", "每个region的缺陷数量计数", "C", "incorrect",
-                  limitation="count semantics not honored (sum executes); dynamic dimension discovery itself works",
+    BenchmarkCase("C07", "dataset_c", "每个region的缺陷数量计数", "C", "pass",
+                  limitation="V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
                   expected={"east": 3.0, "west": 3.0}),
 
     # ------------- Dataset D: time series (3 cases) --------------------------
@@ -516,11 +522,11 @@ CASES: list[BenchmarkCase] = [
                   expected={"dept_a": 12.0, "dept_b": 2.0}),
     BenchmarkCase("E02", "dataset_e", "每个部门的工作量是多少", "E", "pass",
                   expected={"dept_a": 10.0, "dept_b": 10.0}),  # mean incl. zero workload row
-    BenchmarkCase("E03", "dataset_e", "每个部门的缺陷数量计数", "E", "incorrect",
-                  limitation="count semantics not honored (sum executes)",
+    BenchmarkCase("E03", "dataset_e", "每个部门的缺陷数量计数", "E", "pass",
+                  limitation="V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count",
                   expected={"dept_a": 3.0, "dept_b": 1.0}),
-    BenchmarkCase("E04", "dataset_e", "每个部门的缺陷密度是多少", "E", "incorrect",
-                  limitation="ratio declared as defect_count/workload; planner recomputes mean(defect_count) instead of sum/sum ratio",
+    BenchmarkCase("E04", "dataset_e", "每个部门的缺陷密度是多少", "E", "pass",
+                  limitation="V1.1 P0.3 legal flip: declared ratio_spec executes SUM/SUM per group",
                   expected={"dept_a": 12.0 / 30.0, "dept_b": 2.0 / 10.0}),
     BenchmarkCase("E05", "dataset_d_growth", "按月份的缺陷数量总计", "D", "pass",
                   expected={"2026-01": 8.0, "2026-02": 6.0, "2026-03": 14.0}),
@@ -538,8 +544,8 @@ CASES: list[BenchmarkCase] = [
     BenchmarkCase("F03", "dataset_f_nulls", "每个region的缺陷数量是多少", "C", "pass",
                   expected={"east": 7.0, "west": 14.0, "缺失(null)": 7.0},
                   limitation="null dimension group must be surfaced (dropna=False), not hidden"),
-    BenchmarkCase("F04", "dataset_f_duplicates", "每个部门的缺陷数量计数", "A", "incorrect",
-                  limitation="count semantics not honored (sum executes); duplicate rows also not deduplicated",
+    BenchmarkCase("F04", "dataset_f_duplicates", "每个部门的缺陷数量计数", "A", "pass",
+                  limitation="V1.1 P0.2 legal flip: explicit 计数 phrasing now executes a row count (duplicates counted as records)",
                   expected={"dept_a": 4.0, "dept_b": 3.0}),
     BenchmarkCase("F05", "dataset_a", "先按部门再按产品线下钻分析缺陷数量", "A", "rejected",
                   limitation="product_line relationship not declared; drill-down refuses without VERIFIED path"),

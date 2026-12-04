@@ -20,6 +20,9 @@ from langgraph_langchain.analysis_intelligence.intent import (
 from langgraph_langchain.analysis_intelligence.semantic_contracts import (
     CompatibilityStatus,
     CompatibilityValidator,
+    CountKind,
+    CountSpec,
+    MetricKind,
     SemanticRegistry,
 )
 from langgraph_langchain.runtime.general_planner import (
@@ -48,13 +51,22 @@ class PlanningOutcome(BaseModel):
     revision_count: int = 0
 
 
+class PlanningClarificationError(ValueError):
+    """Raised when planning needs an explicit user decision (not a guess)."""
+
+    def __init__(self, questions: Sequence[str]) -> None:
+        self.questions = list(questions)
+        super().__init__("planning requires clarification: " + "; ".join(self.questions))
+
+
 _AGG_BY_CONTRACT = {
     "sum": "sum",
     "count": "count",
     "average": "mean",
-    "distinct_count": "count",
-    "ratio": "mean",  # ratio re-computation is governed by validation_rules; the
-    # deterministic operation layer recomputes from numerator/denominator columns.
+    # V1.1 P0.2/P0.3: distinct_count and ratio are NOT silently remapped here.
+    # distinct counts are expressed through a structured count_spec and ratios
+    # through a structured ratio_spec; a legacy ratio declaration is refused
+    # rather than mis-executed as a mean (the historical F-9 defect).
 }
 
 
@@ -123,6 +135,33 @@ class IntentPlanner:
                     )
                 elif report.status is CompatibilityStatus.CONDITIONAL:
                     preconditions.extend(report.preconditions)
+        # --- V1.1 structured metric semantics ---------------------------------
+        ratio_contract_ids = [
+            metric_id
+            for metric_id in metric_ids
+            if (contract := self._registry.metric(metric_id)) is not None
+            and contract.metric_kind in (MetricKind.RATIO, MetricKind.RATE)
+        ]
+        for metric_id in ratio_contract_ids:
+            contract = self._registry.metric(metric_id)
+            if contract.ratio_spec is None:
+                blocked.append(
+                    f"metric {metric_id} declares a ratio without an explicit ratio_policy; "
+                    "ratio_of_sums vs average_of_ratios must be clarified, never guessed"
+                )
+        distinct_without_key = [
+            metric_id
+            for metric_id in metric_ids
+            if (contract := self._registry.metric(metric_id)) is not None
+            and contract.count_spec is not None
+            and contract.count_spec.count_kind is CountKind.DISTINCT
+            and not contract.count_spec.entity_key
+        ]
+        for metric_id in distinct_without_key:
+            blocked.append(
+                f"metric {metric_id} declares a distinct count without an entity key; "
+                "a distinct count must never degrade to a row count"
+            )
         # Product-validation fix (G3): explicit user filters are part of the
         # analysis semantics. They must be applied by the plan (filter steps)
         # or block planning — silently dropping them produced wrong numbers.
@@ -228,6 +267,29 @@ class IntentPlanner:
         value_column = self._value_column(metric_id) if metric_id else ""
         agg = _AGG_BY_CONTRACT.get(contract.aggregation if contract else "sum", "sum")
 
+        # Physical columns for the resolved dimensions (V1.1 multi-dimension
+        # support for count/ratio aggregation; legacy single-dimension path is
+        # unchanged below).
+        dim_columns: list[str] = []
+        for entity in intent.dimensions:
+            if entity.entity_id is None:
+                continue
+            dim = self._registry.dimension(entity.entity_id)
+            column = dim.source_column if dim and dim.source_column else entity.entity_id
+            if column not in dim_columns:
+                dim_columns.append(column)
+
+        # V1.1 P0.2: structured count semantics. A declared count_spec always
+        # wins; otherwise an explicit user count request ("计数/多少条") becomes
+        # a row count (never a distinct count — that requires an entity key).
+        count_spec: Optional[CountSpec] = None
+        if contract is not None:
+            if contract.count_spec is not None:
+                count_spec = contract.count_spec
+            elif intent.count_request is not None:
+                count_spec = CountSpec(count_kind=intent.count_request)
+        ratio_spec = contract.ratio_spec if contract is not None else None
+
         def add_step(
             operation: str,
             parameters: dict,
@@ -282,7 +344,40 @@ class IntentPlanner:
             )
         elif intent.analysis_type is AnalysisType.RANKING and intent.ranking:
             aggregated_column = value_column
-            if dim_id:
+            if count_spec is not None:
+                count_params: dict = {
+                    "count_kind": count_spec.count_kind.value,
+                    "metric_id": metric_id,
+                    "group_by": dim_columns or None,
+                }
+                if count_spec.source_field:
+                    count_params["metric"] = count_spec.source_field
+                if count_spec.condition is not None:
+                    count_params["condition"] = count_spec.condition.model_dump()
+                previous = add_step(
+                    "group_aggregate",
+                    count_params,
+                    [previous],
+                    f"Count {count_spec.count_kind.value} by {dim_columns} before ranking",
+                )
+                aggregated_column = (
+                    f"{count_spec.source_field or metric_id or 'records'}_"
+                    f"{count_spec.count_kind.value}_count"
+                )
+            elif ratio_spec is not None:
+                previous = add_step(
+                    "metric_compute",
+                    {
+                        "metric_id": metric_id,
+                        "ratio_spec": ratio_spec.model_dump(),
+                        "group_by": dim_columns or None,
+                        "definition_version": contract.definition_version,
+                    },
+                    [previous],
+                    f"Compute {metric_id} ({ratio_spec.ratio_policy.value}) before ranking",
+                )
+                aggregated_column = metric_id
+            elif dim_id:
                 previous = add_step(
                     "group_aggregate",
                     {"group_by": dim_id, "metric": value_column, "agg": agg},
@@ -318,12 +413,43 @@ class IntentPlanner:
                 [previous],
                 "Time trend over the verified time column",
             )
-        elif dim_id:
+        elif count_spec is not None:
+            count_params = {
+                "count_kind": count_spec.count_kind.value,
+                "metric_id": metric_id,
+                "group_by": dim_columns or None,
+            }
+            if count_spec.source_field:
+                count_params["metric"] = count_spec.source_field
+            if count_spec.condition is not None:
+                count_params["condition"] = count_spec.condition.model_dump()
             add_step(
                 "group_aggregate",
-                {"group_by": dim_id, "metric": value_column, "agg": agg},
+                count_params,
                 [previous],
-                f"Aggregate {value_column} by {dim_id}",
+                (
+                    f"Count {count_spec.count_kind.value}"
+                    f"{'' if not dim_columns else ' by ' + ', '.join(dim_columns)}"
+                ),
+            )
+        elif ratio_spec is not None:
+            add_step(
+                "metric_compute",
+                {
+                    "metric_id": metric_id,
+                    "ratio_spec": ratio_spec.model_dump(),
+                    "group_by": dim_columns or None,
+                    "definition_version": contract.definition_version,
+                },
+                [previous],
+                f"Compute {metric_id} via {ratio_spec.ratio_policy.value}",
+            )
+        elif dim_columns:
+            add_step(
+                "group_aggregate",
+                {"group_by": dim_columns[0], "metric": value_column, "agg": agg},
+                [previous],
+                f"Aggregate {value_column} by {dim_columns[0]}",
             )
         else:
             add_step(
