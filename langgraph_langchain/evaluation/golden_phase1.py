@@ -354,7 +354,35 @@ def _run_sqlite_case(
         session_id=f"golden_{question.question_id}",
         question=question.question,
     )
-    asset, schema, plan = prepare_sqlite_analysis(runtime, path, goal=question.question)
+    # R0-C (F-04): ambiguous goals no longer fall back to silent table/column
+    # guessing. Golden cases that declare their own authoritative SQL bypass
+    # goal parsing entirely (the declared query was always the executed one).
+    from langgraph_langchain.runtime.sqlite_workflow import SqliteGoalUnsupportedError
+
+    try:
+        asset, schema, plan = prepare_sqlite_analysis(runtime, path, goal=question.question)
+    except SqliteGoalUnsupportedError:
+        if not question.sql:
+            raise
+        from langgraph_langchain.runtime.plans import AnalysisPlan
+        from langgraph_langchain.runtime.models import RuntimePlanStep
+        from langgraph_langchain.runtime.sqlite_workflow import (
+            register_sqlite_database_asset,
+        )
+
+        asset, schema = register_sqlite_database_asset(runtime, path)
+        plan = AnalysisPlan(
+            goal=question.question,
+            input_asset_ids=[],
+            steps=[RuntimePlanStep(
+                step_id=f"step_{question.question_id.lower()}",
+                objective=f"Declared SQLite query for: {question.question}",
+                method="run_sqlite_query",
+                required_inputs=[],
+                expected_outputs=["query_result_asset"],
+                parameters={"sql": question.sql},
+            )],
+        )
     source = SQLiteDataSource(SQLiteDatabase(SQLiteConnectionConfig(database_path=path)))
     query_tool = SQLiteQueryTool(
         source=source,
