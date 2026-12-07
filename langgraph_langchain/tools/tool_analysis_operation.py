@@ -14,6 +14,7 @@ from langgraph_langchain.evidence import (
     collect_operation_evidence,
 )
 from langgraph_langchain.runtime import SessionExecutionRecorder
+from langgraph_langchain.analysis_intelligence.metric_trace import build_metric_trace
 from langgraph_langchain.runtime.analysis_operations import (
     AnalysisOperationError,
     execute_analysis_operation,
@@ -73,6 +74,20 @@ def _factory(session):
             message = "AnalysisRuntime is unavailable"
             recorder.fail(message, error_type="RuntimeUnavailable")
             return tool_error(message)
+
+        # R0-C: semantic admission re-validation at the execution boundary.
+        # Metric-carrying steps (metric_compute / contract-driven counts) must
+        # carry an admission token bound to a registered ALLOW decision that
+        # matches the asset and the exact definition content hash. Basic
+        # legacy operations do not require semantic admission.
+        if _requires_semantic_admission(operation, parameters):
+            admission_error = _validate_semantic_admission(
+                runtime, asset_id, operation, parameters
+            )
+            if admission_error:
+                recorder.fail(admission_error, error_type="SemanticAdmissionError")
+                return tool_error(admission_error)
+
         try:
             resolved = runtime.asset_resolver.resolve(asset_id)
             output = execute_analysis_operation(
@@ -95,6 +110,28 @@ def _factory(session):
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"{execution_id}.parquet"
         output.to_parquet(output_path, index=False)
+
+        # R0-B: build the MetricTrace from the real execution result and
+        # persist it as structured execution metadata alongside the parquet
+        # artifact (DataFrame attrs do not survive serialization; the trace
+        # rides in an explicit artifact-side JSON file and the evidence).
+        metric_trace_payload = None
+        if _requires_semantic_admission(operation, parameters):
+            asset_record = runtime.assets.get(asset_id)
+            trace = build_metric_trace(
+                output,
+                execution_id=execution_id,
+                dataset_id=asset_id,
+                dataset_content_hash=getattr(asset_record, "content_hash", None),
+                definition_hash=parameters.get("definition_hash"),
+            )
+            if trace is not None:
+                metric_trace_payload = trace.model_dump(mode="json")
+                trace_path = output_dir / f"{execution_id}.metric_trace.json"
+                trace_path.write_text(
+                    json.dumps(metric_trace_payload, ensure_ascii=False, indent=1),
+                    encoding="utf-8",
+                )
         asset = runtime.register_dataframe(
             dataframe=output,
             source_path=output_path,
@@ -123,6 +160,13 @@ def _factory(session):
             task_id=session.current_runtime_step_id,
             artifact_ids=[metadata.get("artifact_id")],
         )
+        # R0-B: bind the metric trace and dataset identity to the canonical
+        # evidence (additive schema; absent on historical evidence).
+        canonical_evidence.evidence_schema_version = "2.0"
+        canonical_evidence.dataset_id = asset_id
+        canonical_evidence.dataset_content_hash = getattr(asset, "content_hash", None)
+        if metric_trace_payload is not None:
+            canonical_evidence.metric_traces = [metric_trace_payload]
         session.current_asset_id = asset.asset_id
         preview = output.head(20).to_string(index=False)
         result_payload = {
@@ -167,3 +211,51 @@ registry.register(
     description="Execute one deterministic dataframe analysis operation from a structured plan.",
     emoji="🧮",
 )
+
+
+def _requires_semantic_admission(operation: str, parameters: dict) -> bool:
+    """Metric-carrying steps require semantic admission (R0-C)."""
+    if operation == "metric_compute":
+        return True
+    if operation == "group_aggregate" and parameters.get("count_kind"):
+        return True
+    return False
+
+
+def _validate_semantic_admission(
+    runtime,
+    asset_id: str,
+    operation: str,
+    parameters: dict,
+) -> str | None:
+    """Re-validate the admission decision at execution time. Fail closed."""
+    token = parameters.get("admission_token")
+    if not token:
+        return (
+            "SemanticAdmissionError: metric-carrying step has no admission "
+            "token; the plan must be admitted before execution"
+        )
+    decision = runtime.get_semantic_approval(str(token))
+    if decision is None:
+        return (
+            f"SemanticAdmissionError: unknown admission decision {token!r}; "
+            "execution refused"
+        )
+    if decision.get("status") != "allow":
+        return f"SemanticAdmissionError: admission decision is {decision.get('status')!r}"
+    if decision.get("dataset_id") != asset_id:
+        return "SemanticAdmissionError: admission dataset does not match the asset"
+    metric_id = parameters.get("metric_id")
+    definition_hash = parameters.get("definition_hash")
+    approved = {
+        item.get("metric_id"): item for item in decision.get("approved_metrics", [])
+    }
+    item = approved.get(metric_id)
+    if item is None:
+        return f"SemanticAdmissionError: metric {metric_id!r} was not admitted"
+    if definition_hash and item.get("definition_hash") != definition_hash:
+        return (
+            f"SemanticAdmissionError: definition hash mismatch for metric "
+            f"{metric_id!r}; the approved definition changed"
+        )
+    return None

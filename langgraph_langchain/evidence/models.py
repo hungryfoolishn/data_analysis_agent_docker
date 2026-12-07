@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -34,6 +34,12 @@ class CanonicalEvidence(BaseModel):
     validation_status: EvidenceStatus = "unverified"
     source_metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: str = Field(default_factory=utc_now_iso)
+    # --- R0-B additive metric-trace fields (backward compatible: absent on
+    # historical evidence, never fabricated) ---
+    evidence_schema_version: str = "1.0"
+    dataset_id: Optional[str] = None
+    dataset_content_hash: Optional[str] = None
+    metric_traces: list[dict[str, Any]] = Field(default_factory=list)
 
     def report_record(self) -> dict[str, Any]:
         return {

@@ -344,6 +344,7 @@ def _execute_ratio(
     group_by: list[str] | None,
     metric_id: str,
     definition_version: str = "1.1.0",
+    definition_hash: str | None = None,
 ) -> pd.DataFrame:
     """Delegate to the deterministic Metric Engine (V1.1 P0.4).
 
@@ -359,6 +360,7 @@ def _execute_ratio(
             group_by=group_by,
             metric_id=metric_id,
             definition_version=definition_version,
+            definition_hash=definition_hash,
         )
     except MetricEngineError as exc:
         raise AnalysisOperationError(str(exc)) from exc
@@ -382,6 +384,7 @@ def _execute_metric_compute(frame: pd.DataFrame, parameters: Mapping[str, Any]) 
         group_by=group_by or None,
         metric_id=metric_id,
         definition_version=str(parameters.get("definition_version", "1.1.0")),
+        definition_hash=parameters.get("definition_hash"),
     )
 
 

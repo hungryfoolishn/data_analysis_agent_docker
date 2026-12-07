@@ -287,6 +287,7 @@ class MetricEngine:
         group_by: Sequence[str] | None = None,
         metric_id: str,
         definition_version: str = "1.1.0",
+        definition_hash: str | None = None,
     ) -> pd.DataFrame:
         """Execute one metric definition; returns a result frame with evidence."""
         errors = self.validate_definition(
@@ -304,10 +305,12 @@ class MetricEngine:
             return self._execute_count(
                 frame, count_spec, group_by=list(group_by) if group_by else None,
                 metric_id=metric_id, definition_version=definition_version,
+                definition_hash=definition_hash,
             )
         return self._execute_ratio(
             frame, ratio_spec or {}, group_by=list(group_by) if group_by else None,
             metric_id=metric_id, definition_version=definition_version,
+            definition_hash=definition_hash,
         )
 
     # ---- count ------------------------------------------------------- #
@@ -320,6 +323,7 @@ class MetricEngine:
         group_by: Sequence[str] | None,
         metric_id: str,
         definition_version: str,
+        definition_hash: str | None = None,
     ) -> pd.DataFrame:
         from langgraph_langchain.runtime.analysis_operations import (
             _conditional_subset,
@@ -368,6 +372,7 @@ class MetricEngine:
             "operation": "count",
             "metric_id": metric_id,
             "definition_version": definition_version,
+            "definition_hash": definition_hash,
             "count_kind": count_kind,
             "source_field": metric if count_kind in ("non_null", "distinct") else None,
             "entity_key": metric if count_kind == "distinct" else None,
@@ -392,6 +397,7 @@ class MetricEngine:
         group_by: Sequence[str] | None,
         metric_id: str,
         definition_version: str,
+        definition_hash: str | None = None,
     ) -> pd.DataFrame:
         from langgraph_langchain.runtime.analysis_operations import _numeric
 
@@ -542,6 +548,7 @@ class MetricEngine:
             "operation": "ratio",
             "metric_id": metric_id,
             "definition_version": definition_version,
+            "definition_hash": definition_hash,
             "ratio_policy": policy,
             "expression": build_expression(ratio_spec),
             "numerator": {
