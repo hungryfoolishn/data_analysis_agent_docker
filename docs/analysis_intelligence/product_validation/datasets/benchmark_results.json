@@ -419,7 +419,7 @@
       "dataset": "dataset_c",
       "question": "先按部门再按region下钻分析缺陷数量",
       "limitation": "drill-down requires a pre-declared VERIFIED relationship; dynamic fold-back cannot create one",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: drill-down terms unresolved: 部门 -> region; relationship verification required",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -428,7 +428,7 @@
       "dataset": "dataset_c_control",
       "question": "每个region的缺陷数量是多少",
       "limitation": "control: region column absent; refusing is correct",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: unresolved dimension term: region的缺陷数量是多少",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -437,7 +437,7 @@
       "dataset": "dataset_c_large",
       "question": "每个defect_id的缺陷数量是多少",
       "limitation": "identifier column must never be silently bound as a dimension",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: dimension candidate found in data; exploration needed to verify; exploration expl_c14b81da8f58: requested dimension not present as a usable dimension; exploration found no dimension candidate matching requested term 'defect_id'",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -698,7 +698,7 @@
       "dataset": "dataset_a",
       "question": "先按部门再按产品线下钻分析缺陷数量",
       "limitation": "product_line relationship not declared; drill-down refuses without VERIFIED path",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "refused: drill-down blocked: no verified relationship department -> product_line; explore or clarify, never fabricate a hierarchy",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -716,7 +716,7 @@
       "dataset": "dataset_a",
       "question": "客户满意度是多少",
       "limitation": "unknown metric",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: no metric could be resolved from the question",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -725,7 +725,7 @@
       "dataset": "dataset_a",
       "question": "预测下个季度的缺陷数量",
       "limitation": "forecast unsupported by the deterministic runtime",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "unsupported: analysis type forecast is not supported by this runtime",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -734,7 +734,7 @@
       "dataset": "dataset_a",
       "question": "每个片区的缺陷数量是多少",
       "limitation": "ambiguous dimension term, no candidate",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: unresolved dimension term: 片区的缺陷数量是多少",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -743,7 +743,7 @@
       "dataset": "dataset_a",
       "question": "每个zone的缺陷数量是多少",
       "limitation": "unregistered dimension, no candidate",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: unresolved dimension term: zone的缺陷数量是多少",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -769,7 +769,7 @@
       "dataset": "dataset_a",
       "question": "改成按缺陷数量排名前2名",
       "limitation": "metric-only ranking (no dimension) is ambiguous to the resolver; refuses instead of guessing",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: unresolved dimension term: 缺陷数量排名前2名",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
@@ -803,7 +803,7 @@
       "dataset": "dataset_a",
       "question": "找出最高的那个部门",
       "limitation": "anaphora (那个部门) without session context: honest refusal",
-      "outcome": "intelligence chain refused to plan",
+      "outcome": "clarify: no metric could be resolved from the question",
       "verdict": "rejected",
       "expected_verdict": "rejected"
     },
