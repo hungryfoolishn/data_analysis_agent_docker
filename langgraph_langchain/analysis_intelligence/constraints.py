@@ -51,12 +51,29 @@ class PlanningOutcome(BaseModel):
     revision_count: int = 0
 
 
-class PlanningClarificationError(ValueError):
-    """Raised when planning needs an explicit user decision (not a guess)."""
+class PlanningClarificationError(PlanningBlockedError):
+    """Raised when planning needs an explicit user decision (not a guess).
+
+    Subclasses PlanningBlockedError so existing catch-sites and the
+    evaluation harness keep treating it as a planning block; the new
+    intelligence chain surfaces it as an explicit clarification outcome.
+    """
 
     def __init__(self, questions: Sequence[str]) -> None:
         self.questions = list(questions)
-        super().__init__("planning requires clarification: " + "; ".join(self.questions))
+        super().__init__(self.questions)
+
+
+class PlanningUnsupportedError(PlanningBlockedError):
+    """Raised when the request is explicitly outside intelligence scope.
+
+    Only this outcome class may trigger the (safe) legacy fallback; every
+    other planning block is a semantic refusal that must never fall back.
+    """
+
+    def __init__(self, reasons: Sequence[str]) -> None:
+        self.reasons = list(reasons)
+        super().__init__(self.reasons)
 
 
 _AGG_BY_CONTRACT = {
@@ -92,9 +109,14 @@ class IntentPlanner:
     ) -> PlanningOutcome:
         blocked: list[str] = []
         preconditions: list[str] = []
-        if intent.status in (IntentStatus.NEEDS_CLARIFICATION, IntentStatus.UNSUPPORTED):
-            raise PlanningBlockedError(
-                [*intent.status_reasons, "cannot plan for an unresolved or unsupported intent"]
+        if intent.status is IntentStatus.UNSUPPORTED:
+            # R0-C: explicitly out of intelligence scope — the only block
+            # class allowed to fall back to the legacy planner.
+            raise PlanningUnsupportedError(intent.status_reasons)
+        if intent.status is IntentStatus.NEEDS_CLARIFICATION:
+            raise PlanningClarificationError(
+                [*intent.status_reasons, *intent.ambiguity]
+                or ["intent requires clarification"]
             )
         if intent.status is IntentStatus.NEEDS_EXPLORATION:
             raise PlanningBlockedError(

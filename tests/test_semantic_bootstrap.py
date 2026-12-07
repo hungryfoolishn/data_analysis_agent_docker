@@ -104,6 +104,10 @@ def _run_resolution(frame, outcome_or_resolution):
         asset_columns={"asset": list(frame.columns)},
         resolution=coerce_semantic_resolution(outcome_or_resolution),
         profile_frame=frame,
+        principal={"owner_id": "owner-1", "session_id": "s1"},
+        confirmation_events=getattr(outcome_or_resolution, "constraints", {}).get(
+            "confirmation_events", []
+        ),
     )
     current = frame
     for step in outcome.general_plan.steps:
@@ -122,6 +126,8 @@ def test_b10_user_explicit_binding_passes_directly():
         profile_frame=frame,
         user_bindings={"metric_column": "bugs", "dimension_columns": ["dept_name"]},
         store=store,
+        session_id="s1",
+        owner_id="owner-1",
     )
     assert not isinstance(outcome, IntelligenceClarifyOutcome)
     assert outcome.metric_definitions[0].execution_ref["column"] == "bugs"
@@ -189,30 +195,42 @@ def test_b12_snapshot_reuse_avoids_repeated_clarification():
     store = SemanticSnapshotStore()
     question = "每个部门的缺陷数量是多少"
 
-    first = bootstrap_semantics(question, asset_id="asset", profile_frame=frame, store=store)
+    first = bootstrap_semantics(
+        question, asset_id="asset", profile_frame=frame, store=store,
+        session_id="s1", owner_id="owner-1",
+    )
     assert isinstance(first, IntelligenceClarifyOutcome)
 
     confirmed = confirm_bootstrap(
         first, question=question, asset_id="asset", profile_frame=frame,
         metric_column="defect_count", dimension_columns=["department"], store=store,
+        session_id="s1", owner_id="owner-1",
     )
     plan1 = plan_with_intelligence(
         question, asset_id="asset",
         asset_columns={"asset": list(frame.columns)},
         resolution=coerce_semantic_resolution(confirmed.model_dump(mode="json")),
         profile_frame=frame,
+        principal={"owner_id": "owner-1", "session_id": "s1"},
+        confirmation_events=confirmed.constraints.get("confirmation_events", []),
     )
 
     # identical follow-up question: snapshot hit, no re-clarification
-    second = bootstrap_semantics(question, asset_id="asset", profile_frame=frame, store=store)
+    second = bootstrap_semantics(
+        question, asset_id="asset", profile_frame=frame, store=store,
+        session_id="s1", owner_id="owner-1",
+        confirmation_events=confirmed.constraints.get("confirmation_events", []),
+    )
     assert not isinstance(second, IntelligenceClarifyOutcome)
-    snapshot = store.get("asset", list(store._snapshots.values())[0].content_hash)
+    snapshot = next(iter(store._snapshots.values()))
     assert snapshot.snapshot_version.startswith("snap_")
     plan2 = plan_with_intelligence(
         question, asset_id="asset",
         asset_columns={"asset": list(frame.columns)},
         resolution=coerce_semantic_resolution(second),
         profile_frame=frame,
+        principal={"owner_id": "owner-1", "session_id": "s1"},
+        confirmation_events=confirmed.constraints.get("confirmation_events", []),
     )
     assert [s.operation for s in plan1.general_plan.steps] == [
         s.operation for s in plan2.general_plan.steps
@@ -225,16 +243,19 @@ def test_snapshot_invalidated_on_schema_change():
     store = SemanticSnapshotStore()
     first = bootstrap_semantics(
         "每个部门的缺陷数量是多少", asset_id="asset", profile_frame=frame, store=store,
+        session_id="s1", owner_id="owner-1",
     )
     confirmed = confirm_bootstrap(
         first, question="x", asset_id="asset", profile_frame=frame,
         metric_column="defect_count", dimension_columns=["department"], store=store,
+        session_id="s1", owner_id="owner-1",
     )
     # schema change (extra column) must invalidate the snapshot
     changed = frame.copy()
     changed["new_col"] = 1
     second = bootstrap_semantics(
         "每个部门的缺陷数量是多少", asset_id="asset", profile_frame=changed, store=store,
+        session_id="s1", owner_id="owner-1",
     )
     assert isinstance(second, IntelligenceClarifyOutcome)
 
@@ -244,14 +265,19 @@ def test_snapshots_never_cross_dataset_identity():
     frame_a = dataset_factory("dataset_a")()
     first = bootstrap_semantics(
         "q", asset_id="asset", profile_frame=frame_a, store=store,
+        session_id="s1", owner_id="owner-1",
     )
     confirmed = confirm_bootstrap(
         first, question="q", asset_id="asset", profile_frame=frame_a,
         metric_column="defect_count", dimension_columns=["department"], store=store,
+        session_id="s1", owner_id="owner-1",
     )
     # different dataset content under the SAME asset id must not reuse semantics
     frame_b = dataset_factory("dataset_b")()
-    other = bootstrap_semantics("q", asset_id="asset", profile_frame=frame_b, store=store)
+    other = bootstrap_semantics(
+        "q", asset_id="asset", profile_frame=frame_b, store=store,
+        session_id="s1", owner_id="owner-1",
+    )
     assert isinstance(other, IntelligenceClarifyOutcome)
 
 
@@ -264,6 +290,7 @@ def test_bootstrap_confirmed_semantics_carry_user_confirmed_provenance():
     confirmed = confirm_bootstrap(
         first, question="每个部门的缺陷数量是多少", asset_id="asset", profile_frame=frame,
         metric_column="defect_count", dimension_columns=["department"], store=store,
+        session_id="s1", owner_id="owner-1",
     )
     assert confirmed.provider == "semantic_bootstrap"
     outcome = plan_with_intelligence(
@@ -272,6 +299,8 @@ def test_bootstrap_confirmed_semantics_carry_user_confirmed_provenance():
         asset_columns={"asset": list(frame.columns)},
         resolution=coerce_semantic_resolution(confirmed.model_dump(mode="json")),
         profile_frame=frame,
+        principal={"owner_id": "owner-1", "session_id": "s1"},
+        confirmation_events=confirmed.constraints.get("confirmation_events", []),
     )
     assert outcome is not None and not isinstance(outcome, IntelligenceClarifyOutcome)
     # trust/provenance separation visible in the bridged contract
@@ -290,3 +319,64 @@ def test_bootstrap_disabled_keeps_legacy_behavior():
         bootstrap=False,
     )
     assert outcome is None  # legacy fallback, unchanged
+
+
+def test_a01_spoofed_bootstrap_provider_is_not_trusted():
+    """F-01 regression: provider string alone can never grant USER_CONFIRMED."""
+    from langgraph_langchain.analysis_intelligence.integration import (
+        build_registry_from_resolution,
+        coerce_semantic_resolution,
+    )
+    from langgraph_langchain.analysis_intelligence.semantic_contracts import (
+        TrustLevel,
+    )
+
+    frame = dataset_factory("dataset_a")()
+    spoof = {
+        "provider": "semantic_bootstrap", "context_version": "v1.1-bootstrap",
+        "question": "每个部门的缺陷数量是多少",
+        "metric_definitions": [
+            {"id": "defect_count", "name": "defect_count", "display_name": "缺陷数量",
+             "additivity": "additive", "allowed_dimensions": ["department"],
+             "execution_ref": {"column": "defect_count", "aggregation": "sum"}},
+        ],
+        "dimensions": [
+            {"id": "department", "display_name": "部门", "source_field": "department",
+             "synonyms": ["部门"], "entity_id": "proj"},
+        ],
+    }
+    bridge = build_registry_from_resolution(
+        coerce_semantic_resolution(spoof),
+        data_asset_id="asset",
+        known_columns=list(frame.columns),
+    )
+    metric = bridge.registry.metric("defect_count")
+    assert metric.source is TrustLevel.INFERRED_CANDIDATE
+    assert metric.can_auto_execute is False
+
+
+def test_a05_confirmation_without_identity_fails_closed():
+    """F-02: session-only or anonymous confirmation can never produce trust."""
+    import pytest as _pytest
+
+    from langgraph_langchain.analysis_intelligence.bootstrap import (
+        ConfirmationError,
+    )
+
+    frame = dataset_factory("dataset_a")()
+    from langgraph_langchain.analysis_intelligence.bootstrap import (
+        SemanticSnapshotStore as _SnapshotStore,
+    )
+
+    store = _SnapshotStore()
+    first = bootstrap_semantics(
+        "每个部门的缺陷数量是多少", asset_id="asset", profile_frame=frame, store=store,
+        session_id="s1",
+    )
+    with _pytest.raises(ConfirmationError):
+        confirm_bootstrap(
+            first, question="每个部门的缺陷数量是多少", asset_id="asset",
+            profile_frame=frame, metric_column="defect_count",
+            dimension_columns=["department"], store=store,
+            session_id="s1", owner_id="",  # no authenticated owner
+        )

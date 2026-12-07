@@ -23,11 +23,19 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from langgraph_langchain.analysis_intelligence.confirmation import (
+    ConfirmationAction,
+    ConfirmationError,
+    ConfirmationEvent,
+    ConfirmationLedger,
+    canonical_payload_hash,
+    require_authenticated_actor,
+)
 from langgraph_langchain.analysis_intelligence.integration import (
     IntelligenceClarifyOutcome,
 )
@@ -98,7 +106,13 @@ class BootstrapCandidate(BaseModel):
 
 
 class SemanticSnapshot(BaseModel):
-    """S6 resolved-semantics snapshot (process-level, asset-scoped)."""
+    """S6 resolved-semantics snapshot (process-level, session+owner scoped).
+
+    R0-A: a snapshot can never restore USER_CONFIRMED trust by itself — the
+    confirmation events it references are re-validated against the caller's
+    principal, dataset identity and payload hash on every restore (fail
+    closed when they do not match).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -110,6 +124,11 @@ class SemanticSnapshot(BaseModel):
     bootstrap_version: str = "1.1.0"
     confirmed_resolution: dict
     rejected_candidates: list[str] = Field(default_factory=list)
+    session_id: Optional[str] = None
+    owner_id: Optional[str] = None
+    confirmation_event_ids: list[str] = Field(default_factory=list)
+    confirmed_payload_hash: Optional[str] = None
+    events: list[dict] = Field(default_factory=list)
 
 
 class SemanticSnapshotStore:
@@ -368,32 +387,50 @@ def bootstrap_semantics(
     user_bindings: Optional[Mapping[str, Any]] = None,
     store: Optional[SemanticSnapshotStore] = None,
     snapshot_key: Optional[str] = None,
+    session_id: Optional[str] = None,
+    owner_id: Optional[str] = None,
+    confirmation_events: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Optional[SemanticResolution | IntelligenceClarifyOutcome]:
     """Run S1-S6 for a semantic-less request.
 
     Returns a resolved SemanticResolution only from an explicit user binding or
-    a previously confirmed snapshot; otherwise an explicit clarification
-    request. Returns None when no candidates exist at all (the caller falls
-    back to the legacy planner unchanged).
+    a previously confirmed snapshot (whose confirmation events re-validate
+    against the current principal and dataset identity — fail closed);
+    otherwise an explicit clarification request. Returns None when no
+    candidates exist at all (the caller falls back to the legacy planner
+    unchanged).
     """
     store = store or DEFAULT_SNAPSHOT_STORE
     profile = build_data_profile(profile_frame, asset_id=asset_id)
     content_hash = snapshot_key or compute_content_hash(profile_frame)
     schema_hash = compute_schema_hash(profile_frame)
 
-    snapshot = store.get(asset_id, content_hash)
+    # R0-A (F-02/F-07): snapshots are session+owner scoped. A different
+    # session or principal can never reuse another session's confirmations.
+    scope_key = f"{session_id or ''}|{owner_id or ''}"
+    snapshot = store.get(f"{asset_id}|{scope_key}", content_hash)
     if (
         snapshot is not None
         and snapshot.schema_hash == schema_hash
         and snapshot.bootstrap_version == "1.1.0"
         and snapshot.confirmed_resolution.get("metric_definitions")
     ):
-        resolution = SemanticResolution.model_validate(snapshot.confirmed_resolution)
-        resolution.assumptions = [
-            *resolution.assumptions,
-            f"semantic snapshot hit: {snapshot.snapshot_version}",
-        ]
-        return resolution
+        # Fail closed: the snapshot's confirmation events must still match
+        # this principal and dataset identity, and must carry a valid payload
+        # confirmation. Without valid events the snapshot degrades to a
+        # fresh clarification (never a silent trust restoration).
+        if _snapshot_events_valid(
+            snapshot,
+            actor_id=owner_id or "",
+            session_id=session_id or "",
+        ) and _payload_events_valid(snapshot.events, confirmation_events):
+            resolution = SemanticResolution.model_validate(snapshot.confirmed_resolution)
+            resolution.assumptions = [
+                *resolution.assumptions,
+                f"semantic snapshot hit: {snapshot.snapshot_version}",
+            ]
+            return resolution
+        store.invalidate(f"{asset_id}|{scope_key}", content_hash)
 
     metric_column: Optional[str] = None
     dimension_columns: list[str] = []
@@ -426,13 +463,58 @@ def bootstrap_semantics(
         resolution = _resolution_from_semantics(
             question, metric_column, dimension_columns, trust=provenance
         )
+        payload_hash = canonical_payload_hash(
+            {
+                "metric_definitions": [
+                    metric.model_dump(mode="json")
+                    for metric in resolution.metric_definitions
+                ],
+                "dimensions": [
+                    dimension.model_dump(mode="json")
+                    for dimension in resolution.dimensions
+                ],
+            }
+        )
+        event = None
+        if session_id and owner_id:
+            # The explicit binding IS a user declaration; record it as an
+            # authenticated confirmation event (fail closed without identity).
+            event = ConfirmationEvent(
+                actor_id=owner_id,
+                session_id=session_id,
+                dataset_id=asset_id,
+                dataset_schema_hash=schema_hash,
+                dataset_content_hash=content_hash,
+                definition_type="semantic_payload",
+                definition_id="semantic_bootstrap",
+                definition_version="1.1.0",
+                definition_hash=payload_hash,
+                confirmed_payload_hash=payload_hash,
+                action=ConfirmationAction.CONFIRMED,
+            )
+        if event is None:
+            return IntelligenceClarifyOutcome(
+                questions=[
+                    "user-explicit binding requires an authenticated session; "
+                    "confirmation fails closed without an identity"
+                ],
+                trace=["bootstrap: explicit binding without identity fails closed"],
+            )
+        resolution.constraints["confirmation_ids"] = [event.confirmation_id]
+        resolution.constraints["confirmation_events"] = [event.model_dump()]
+        resolution.constraints["confirmed_payload_hash"] = payload_hash
         snapshot = SemanticSnapshot(
-            data_asset_id=asset_id,
+            data_asset_id=f"{asset_id}|{scope_key}",
             content_hash=content_hash,
             schema_hash=schema_hash,
             snapshot_version=f"snap_{hashlib.sha1((asset_id + content_hash).encode()).hexdigest()[:12]}",
             created_at=datetime.now(timezone.utc).isoformat(),
             confirmed_resolution=resolution.model_dump(mode="json"),
+            session_id=session_id,
+            owner_id=owner_id,
+            confirmation_event_ids=[event.confirmation_id],
+            confirmed_payload_hash=payload_hash,
+            events=[event.model_dump()],
         )
         store.save(snapshot)
         return resolution
@@ -466,6 +548,105 @@ def bootstrap_semantics(
     )
 
 
+def confirm_from_payload(
+    clarification,
+    *,
+    question: str,
+    asset_id: str,
+    schema_hash: str,
+    content_hash: str,
+    metric_column: str,
+    dimension_columns: list[str],
+    session_id: str,
+    owner_id: str,
+    action: str = "confirmed",
+    known_columns: Optional[Sequence[str]] = None,
+    store: Optional[SemanticSnapshotStore] = None,
+    ledger: Optional[ConfirmationLedger] = None,
+) -> SemanticResolution:
+    """S5 confirm flow from stored clarification facts (no frame required).
+
+    R0-A (F-02): fail closed without a trusted principal — the actor_id must
+    come from the runtime identity context (server-derived and validated by
+    ``security.validate_owner_id``); session-only or anonymous confirmation
+    raises :class:`ConfirmationError` and can never produce USER_CONFIRMED.
+
+    The confirmation is recorded as an immutable ConfirmationEvent bound to
+    the actor, session, dataset identity and the exact confirmed payload;
+    the confirmed semantics persist as a session-scoped snapshot so identical
+    follow-up questions reuse them without re-asking (B-12).
+    """
+    if known_columns is not None:
+        if metric_column not in set(known_columns):
+            raise ValueError(f"metric column {metric_column!r} not in dataset")
+        for column in dimension_columns:
+            if column not in set(known_columns):
+                raise ValueError(f"dimension column {column!r} not in dataset")
+    actor_id, session_id = require_authenticated_actor(
+        owner_id=owner_id, session_id=session_id
+    )
+    resolution = _resolution_from_semantics(
+        question,
+        metric_column,
+        dimension_columns,
+        trust="user_confirmed",
+    )
+    payload_hash = canonical_payload_hash(
+        {
+            "metric_definitions": [
+                metric.model_dump(mode="json")
+                for metric in resolution.metric_definitions
+            ],
+            "dimensions": [
+                dimension.model_dump(mode="json")
+                for dimension in resolution.dimensions
+            ],
+        }
+    )
+    action_enum = ConfirmationAction(action)
+    event = ConfirmationEvent(
+        actor_id=actor_id,
+        session_id=session_id,
+        dataset_id=asset_id,
+        dataset_schema_hash=schema_hash,
+        dataset_content_hash=content_hash,
+        definition_type="semantic_payload",
+        definition_id="semantic_bootstrap",
+        definition_version="1.1.0",
+        definition_hash=payload_hash,
+        confirmed_payload_hash=payload_hash,
+        action=action_enum,
+    )
+    if ledger is not None:
+        ledger.record(event)
+    confirmed = action_enum is ConfirmationAction.CONFIRMED
+    resolution.constraints["confirmation_ids"] = [event.confirmation_id]
+    resolution.constraints["confirmation_events"] = (
+        [event.model_dump()] if confirmed else []
+    )
+    resolution.constraints["confirmed_payload_hash"] = payload_hash
+    snapshot_store = store or DEFAULT_SNAPSHOT_STORE
+    snapshot_store.save(
+        SemanticSnapshot(
+            data_asset_id=f"{asset_id}|{session_id}|{actor_id}",
+            content_hash=content_hash,
+            schema_hash=schema_hash,
+            snapshot_version=f"snap_{hashlib.sha1((asset_id + content_hash).encode()).hexdigest()[:12]}",
+            created_at=datetime.now(timezone.utc).isoformat(),
+            confirmed_resolution=resolution.model_dump(mode="json"),
+            rejected_candidates=[
+                c for c in (clarification.candidates or {}).get("rejected", [])
+            ] if clarification is not None and hasattr(clarification, "candidates") else [],
+            session_id=session_id,
+            owner_id=actor_id,
+            confirmation_event_ids=[event.confirmation_id],
+            confirmed_payload_hash=payload_hash,
+            events=[event.model_dump()] if confirmed else [],
+        )
+    )
+    return resolution
+
+
 def confirm_bootstrap(
     clarification: IntelligenceClarifyOutcome,
     *,
@@ -474,36 +655,59 @@ def confirm_bootstrap(
     profile_frame: pd.DataFrame,
     metric_column: str,
     dimension_columns: list[str],
+    session_id: str,
+    owner_id: str,
+    action: str = "confirmed",
     store: Optional[SemanticSnapshotStore] = None,
+    ledger: Optional[ConfirmationLedger] = None,
 ) -> SemanticResolution:
-    """S5 confirm flow: user decision upgrades candidates to trusted semantics.
-
-    The confirmed semantics are persisted as a snapshot so identical follow-up
-    questions reuse them without re-asking (B-12).
-    """
+    """Frame-backed confirm: computes dataset identity then delegates."""
     if metric_column not in profile_frame.columns:
         raise ValueError(f"metric column {metric_column!r} not in dataset")
     for column in dimension_columns:
         if column not in profile_frame.columns:
             raise ValueError(f"dimension column {column!r} not in dataset")
-    resolution = _resolution_from_semantics(
-        question,
-        metric_column,
-        dimension_columns,
-        trust="user_confirmed",
+    return confirm_from_payload(
+        clarification,
+        question=question,
+        asset_id=asset_id,
+        schema_hash=compute_schema_hash(profile_frame),
+        content_hash=compute_content_hash(profile_frame),
+        metric_column=metric_column,
+        dimension_columns=dimension_columns,
+        session_id=session_id,
+        owner_id=owner_id,
+        action=action,
+        store=store,
+        ledger=ledger,
     )
-    store = store or DEFAULT_SNAPSHOT_STORE
-    content_hash = compute_content_hash(profile_frame)
-    schema_hash = compute_schema_hash(profile_frame)
-    store.save(
-        SemanticSnapshot(
-            data_asset_id=asset_id,
-            content_hash=content_hash,
-            schema_hash=schema_hash,
-            snapshot_version=f"snap_{hashlib.sha1((asset_id + content_hash).encode()).hexdigest()[:12]}",
-            created_at=datetime.now(timezone.utc).isoformat(),
-            confirmed_resolution=resolution.model_dump(mode="json"),
-            rejected_candidates=[c for c in clarification.candidates.get("rejected", [])],
-        )
+
+
+def _snapshot_events_valid(snapshot, *, actor_id: str, session_id: str) -> bool:
+    """A snapshot may only be restored by its owning session+principal."""
+    if snapshot.owner_id is None and snapshot.session_id is None:
+        # Legacy (pre-R0) snapshot: fail closed — it carries no trustworthy
+        # confirmation binding and must not restore confirmed semantics.
+        return False
+    return snapshot.owner_id == actor_id and snapshot.session_id == session_id
+
+
+def _payload_events_valid(
+    events: list,
+    confirmation_events: Optional[Sequence[Mapping[str, Any]]],
+) -> bool:
+    """Events restored from the snapshot must exist in the caller-supplied
+    trusted event set (runtime ledger) — a snapshot alone cannot restore
+    trust. When no ledger is supplied, fail closed."""
+    if not events:
+        return False
+    if not confirmation_events:
+        return False
+    known = {
+        (e.get("confirmation_id"), e.get("confirmed_payload_hash"))
+        for e in confirmation_events
+    }
+    return all(
+        (e.get("confirmation_id"), e.get("confirmed_payload_hash")) in known
+        for e in events
     )
-    return resolution

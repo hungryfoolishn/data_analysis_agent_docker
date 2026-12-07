@@ -27,10 +27,15 @@ from typing import Any, Mapping, Optional, Sequence
 
 import pandas as pd
 
+from langgraph_langchain.analysis_intelligence.confirmation import (
+    ConfirmationAction,
+    canonical_payload_hash,
+)
 from langgraph_langchain.analysis_intelligence.constraints import (
     IntentPlanner,
     PlanningBlockedError,
     PlanningClarificationError,
+    PlanningUnsupportedError,
 )
 from langgraph_langchain.analysis_intelligence.exploration import (
     ExplorationDecider,
@@ -79,6 +84,37 @@ class RegistryBridge:
     # V1.1: structured ambiguity/reject channels (never mixed into "skipped").
     ambiguities: list[str] = field(default_factory=list)
     missing_columns: list[str] = field(default_factory=list)
+
+
+def _payload_confirmation_valid(
+    events: Sequence[Mapping[str, Any]],
+    *,
+    actor_id: Optional[str],
+    session_id: Optional[str],
+    dataset_id: str,
+    payload_hash: str,
+) -> bool:
+    """Verify a payload-level ConfirmationEvent against the caller-supplied
+    trusted event set (from the runtime confirmation ledger).
+
+    Fail closed: without an authenticated actor/session binding, exact dataset
+    identity and an exact payload-hash match there is no confirmation.
+    """
+    if not actor_id or not session_id:
+        return False
+    for event in events:
+        if event.get("action") != ConfirmationAction.CONFIRMED.value:
+            continue
+        if event.get("actor_id") != actor_id:
+            continue
+        if event.get("session_id") != session_id:
+            continue
+        if event.get("dataset_id") != dataset_id:
+            continue
+        if event.get("confirmed_payload_hash") != payload_hash:
+            continue
+        return True
+    return False
 
 
 def _count_spec_from_ref(
@@ -140,6 +176,8 @@ def build_registry_from_resolution(
     *,
     data_asset_id: str,
     known_columns: Sequence[str],
+    confirmation_events: Optional[Sequence[Mapping[str, Any]]] = None,
+    principal: Optional[Mapping[str, Any]] = None,
 ) -> RegistryBridge:
     """Bridge a product SemanticResolution into a V1.0 SemanticRegistry.
 
@@ -152,13 +190,32 @@ def build_registry_from_resolution(
     ambiguities: list[str] = []
     missing_columns: list[str] = []
     columns = {str(column) for column in known_columns}
-    # Bootstrap-confirmed semantics keep their own provenance (user_confirmed);
-    # declared provider semantics stay trusted_definition.
-    trust_level = (
-        TrustLevel.USER_CONFIRMED
-        if resolution.provider == "semantic_bootstrap"
-        else TrustLevel.TRUSTED_DEFINITION
+    # R0-A (F-01): trust is NEVER derived from a provider string. Declared
+    # semantic providers keep trusted_definition; bootstrap-origin semantics
+    # are untrusted (INFERRED) unless a verified ConfirmationEvent for the
+    # exact confirmed payload exists in the caller-supplied trusted event set.
+    trust_level = TrustLevel.TRUSTED_DEFINITION
+    payload_hash = canonical_payload_hash(
+        {
+            "metric_definitions": [
+                metric.model_dump(mode="json")
+                for metric in resolution.metric_definitions
+            ],
+            "dimensions": [
+                dimension.model_dump(mode="json")
+                for dimension in resolution.dimensions
+            ],
+        }
     )
+    payload_confirmed = False
+    if resolution.provider == "semantic_bootstrap" and confirmation_events:
+        payload_confirmed = _payload_confirmation_valid(
+            confirmation_events,
+            actor_id=principal.get("owner_id") if principal else None,
+            session_id=principal.get("session_id") if principal else None,
+            dataset_id=data_asset_id,
+            payload_hash=payload_hash,
+        )
 
     dimension_ids_by_entity: dict[str, list[str]] = {}
     bridged_dimensions: dict[str, str] = {}  # entity_id -> first source column
@@ -244,6 +301,7 @@ def build_registry_from_resolution(
             ambiguities=ambiguities,
             missing_columns=missing_columns,
             trust_level=trust_level,
+            payload_confirmed=payload_confirmed,
         )
         if bridged:
             continue
@@ -268,6 +326,7 @@ def _bridge_metric(
     ambiguities: list[str],
     missing_columns: list[str],
     trust_level: TrustLevel = TrustLevel.TRUSTED_DEFINITION,
+    payload_confirmed: bool = False,
 ) -> bool:
     """Bridge one metric definition; returns True when the metric is registered."""
     from langgraph_langchain.semantic.models import SemanticMetric
@@ -392,8 +451,23 @@ def _bridge_metric(
         required_columns=required_columns or [value_column],
         compatible_dimensions=compatible,
         supported_granularity=["monthly", "daily", "quarterly", "yearly"],
-        source=trust_level,
-        confidence=1.0,
+        source=(
+            TrustLevel.USER_CONFIRMED
+            if resolution.provider == "semantic_bootstrap" and payload_confirmed
+            else (
+                TrustLevel.INFERRED_CANDIDATE
+                if resolution.provider == "semantic_bootstrap"
+                else trust_level
+            )
+        ),
+        confidence=(
+            0.0
+            if (
+                resolution.provider == "semantic_bootstrap"
+                and not payload_confirmed
+            )
+            else 1.0
+        ),
         definition_version=definition_version,
         **contract_kwargs,
     )
@@ -411,6 +485,7 @@ class IntelligencePlanOutcome:
     general_plan: GeneralAnalysisPlan
     intent_status: str
     trace: list[str] = field(default_factory=list)
+    admission: Any = None  # SemanticAdmissionDecision (runtime.semantic_admission)
 
 
 @dataclass(frozen=True)
@@ -427,7 +502,22 @@ class IntelligenceClarifyOutcome:
 
 @dataclass(frozen=True)
 class IntelligenceRejectOutcome:
-    """The chain refused to plan with explicit machine-readable reasons."""
+    """The chain refused to plan with explicit machine-readable reasons.
+
+    Semantic refusals NEVER fall back to the legacy planner (R0-C).
+    """
+
+    reasons: list[str] = field(default_factory=list)
+    trace: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class IntelligenceUnsupportedOutcome:
+    """The request is explicitly outside Analysis Intelligence scope.
+
+    Only this outcome may trigger the (safe) legacy fallback — historical
+    compatibility for requests the intelligence chain never supported.
+    """
 
     reasons: list[str] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
@@ -442,7 +532,14 @@ def plan_with_intelligence(
     profile_frame: pd.DataFrame,
     bootstrap: bool = False,
     user_bindings: Optional[Mapping[str, Any]] = None,
-) -> Optional[IntelligencePlanOutcome | IntelligenceClarifyOutcome | IntelligenceRejectOutcome]:
+    principal: Optional[Mapping[str, Any]] = None,
+    confirmation_events: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> Optional[
+    IntelligencePlanOutcome
+    | IntelligenceClarifyOutcome
+    | IntelligenceRejectOutcome
+    | IntelligenceUnsupportedOutcome
+]:
     """Run the intelligence chain for a product planning request.
 
     Returns:
@@ -467,6 +564,9 @@ def plan_with_intelligence(
                 asset_id=asset_id,
                 profile_frame=profile_frame,
                 user_bindings=user_bindings,
+                session_id=(principal or {}).get("session_id"),
+                owner_id=(principal or {}).get("owner_id"),
+                confirmation_events=confirmation_events,
             )
             if outcome is None:
                 return None
@@ -477,7 +577,11 @@ def plan_with_intelligence(
             return None
 
     bridge = build_registry_from_resolution(
-        resolution, data_asset_id=asset_id, known_columns=columns
+        resolution,
+        data_asset_id=asset_id,
+        known_columns=columns,
+        confirmation_events=confirmation_events,
+        principal=principal,
     )
     trace = [f"registry: {len(bridge.registry.trusted_metrics())} metrics bridged"]
     trace.extend(f"skipped: {reason}" for reason in bridge.skipped)
@@ -537,9 +641,22 @@ def plan_with_intelligence(
             f"exploration {result.exploration_id} decision={result.decision.value}"
         )
 
-    if intent.status not in (IntentStatus.READY, IntentStatus.READY_WITH_ASSUMPTIONS):
-        trace.append(f"intent not plannable ({intent.status.value}); legacy planner required")
-        return None
+    if intent.status is IntentStatus.UNSUPPORTED:
+        trace.append(f"intent unsupported ({intent.status.value}); legacy fallback allowed")
+        return IntelligenceUnsupportedOutcome(
+            reasons=[*intent.status_reasons], trace=trace
+        )
+    if intent.status in (
+        IntentStatus.NEEDS_CLARIFICATION,
+        IntentStatus.NEEDS_EXPLORATION,
+    ):
+        # R0-C: unresolved semantics must surface as an explicit clarification;
+        # the legacy planner may not guess on the chain's behalf.
+        trace.append(f"intent not plannable ({intent.status.value}); clarify required")
+        return IntelligenceClarifyOutcome(
+            questions=[*intent.status_reasons, *intent.ambiguity],
+            trace=trace,
+        )
 
     planner = IntentPlanner(bridge.registry)
     try:
@@ -552,12 +669,20 @@ def plan_with_intelligence(
     except PlanningClarificationError as exc:
         trace.append(f"clarification required: {exc.questions}")
         return IntelligenceClarifyOutcome(questions=list(exc.questions), trace=trace)
+    except PlanningUnsupportedError as exc:
+        # Explicitly out of intelligence scope (e.g. forecast): the historical
+        # legacy fallback remains allowed for exactly this outcome class.
+        trace.append(f"unsupported by intelligence: {exc.reasons}")
+        return IntelligenceUnsupportedOutcome(reasons=list(exc.reasons), trace=trace)
     except PlanningBlockedError as exc:
         # Planning contract: trend requires a verified time column. Follow the
         # same exploration trust path, then retry planning exactly once.
         if not any("verified time column" in reason for reason in exc.reasons):
+            # Semantic refusals (missing columns, untrusted definitions,
+            # invalid combinations, distinct without entity key...) NEVER
+            # fall back to the legacy planner (R0-C / F-05).
             trace.append(f"planning blocked: {exc.reasons}")
-            return None
+            return IntelligenceRejectOutcome(reasons=list(exc.reasons), trace=trace)
         time_question = ExplorationQuestion(
             question_id="q_time_product_planning",
             question="Which column is a usable time column for the trend?",
@@ -578,15 +703,47 @@ def plan_with_intelligence(
                 asset_columns=dict(asset_columns),
                 time_column=time_column,
             )
+        except PlanningUnsupportedError as exc_retry:
+            trace.append(f"unsupported by intelligence: {exc_retry.reasons}")
+            return IntelligenceUnsupportedOutcome(
+                reasons=list(exc_retry.reasons), trace=trace
+            )
         except PlanningBlockedError as exc_retry:
             trace.append(f"planning blocked after retry: {exc_retry.reasons}")
-            return None
+            return IntelligenceRejectOutcome(reasons=list(exc_retry.reasons), trace=trace)
 
     trace.append(f"plan_steps={[step.operation for step in outcome.plan.steps]}")
+
+    # R0-C: unified semantic admission gate — every metric-carrying step is
+    # admitted (or the whole plan is refused) before any execution can happen.
+    from langgraph_langchain.runtime.semantic_admission import (
+        admit_intelligence_plan,
+    )
+
+    decision = admit_intelligence_plan(
+        outcome.plan,
+        registry=bridge.registry,
+        dataset_id=asset_id,
+        principal=principal,
+        confirmation_events=confirmation_events,
+    )
+    if decision.status.value == "reject":
+        trace.append(f"admission rejected: {decision.reasons}")
+        return IntelligenceRejectOutcome(reasons=list(decision.reasons), trace=trace)
+    if decision.status.value == "clarify":
+        trace.append(f"admission requires clarification: {decision.reasons}")
+        return IntelligenceClarifyOutcome(
+            questions=list(decision.reasons), trace=trace
+        )
+    from langgraph_langchain.runtime.semantic_admission import embed_admission
+
+    embed_admission(outcome.plan, decision)
+    trace.append(f"admission allowed: {decision.decision_id}")
     return IntelligencePlanOutcome(
         general_plan=outcome.plan,
         intent_status=intent.status.value,
         trace=trace,
+        admission=decision,
     )
 
 
