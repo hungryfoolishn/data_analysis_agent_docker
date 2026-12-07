@@ -20,6 +20,14 @@ from langgraph_langchain.runtime.models import RuntimePlanStep
 from langgraph_langchain.runtime.plans import AnalysisPlan
 
 
+class SqliteGoalUnsupportedError(ValueError):
+    """Raised when a SQLite goal cannot be served without guessing semantics.
+
+    R0-C (F-04): the database entry never makes silent semantic decisions;
+    ambiguous goals surface a controlled unsupported error instead.
+    """
+
+
 @dataclass(frozen=True)
 class SqliteSchemaContext:
     database_asset_id: str
@@ -144,10 +152,14 @@ def build_sqlite_plan(
     schema: SqliteSchemaContext,
 ) -> AnalysisPlan:
     table = _match_table(goal, schema)
-    if table is None and schema.tables:
-        table = sorted(schema.tables)[0]
     if table is None:
-        raise ValueError("SQLite schema has no queryable table")
+        # R0-C (F-04): no silent table guessing. The caller gets an explicit,
+        # controlled unsupported error naming the available tables instead of
+        # an unauthorized semantic decision.
+        raise SqliteGoalUnsupportedError(
+            "could not determine the target table from the request; "
+            f"available tables: {sorted(schema.tables)}"
+        )
     columns = schema.tables[table]
     lower_goal = goal.lower()
     sql: str
@@ -164,14 +176,23 @@ def build_sqlite_plan(
             f"GROUP BY {_quote(group_by)} ORDER BY {agg}_{metric} DESC"
         )
     elif re.search(r"\btrend\b|趋势|随时间|over time", lower_goal):
-        time_column = _match_column(goal, columns) or sorted(columns)[0]
-        value_column = _match_column(goal, columns, numeric_only=True) or time_column
+        time_column = _match_column(goal, columns)
+        value_column = _match_column(goal, columns, numeric_only=True)
+        if time_column is None or value_column is None or time_column == value_column:
+            raise SqliteGoalUnsupportedError(
+                "could not determine a time column and a numeric value column "
+                "for the trend request; time semantics are not guessed"
+            )
         sql = (
             f"SELECT {_quote(time_column)}, {_quote(value_column)} "
             f"FROM {_quote(table)} ORDER BY {_quote(time_column)}"
         )
     elif re.search(r"\btop\s+\d+\b|前\s*\d+\s*名|rank|排名", lower_goal):
-        metric = metric or sorted(columns)[-1]
+        if metric is None:
+            raise SqliteGoalUnsupportedError(
+                "could not determine the ranking metric; ranking columns are "
+                "not guessed"
+            )
         sql = (
             f"SELECT * FROM {_quote(table)} "
             f"ORDER BY {_quote(metric)} DESC LIMIT {_parse_limit(goal)}"

@@ -22,6 +22,7 @@ from typing import Optional
 from langgraph_langchain.analysis_intelligence.integration import (
     IntelligenceClarifyOutcome,
     IntelligenceRejectOutcome,
+    IntelligenceUnsupportedOutcome,
     plan_with_intelligence,
 )
 from langgraph_langchain.runtime.models import RuntimePlanStep
@@ -164,6 +165,12 @@ def prepare_file_analysis(
     intelligence_trace: tuple[str, ...] = ()
     clarification = None
     reject_reasons: tuple[str, ...] = ()
+    # R0-A: the trusted principal comes from the runtime identity context
+    # (server-derived owner + session), never from request data.
+    principal = {
+        "owner_id": runtime.identity.owner_id,
+        "session_id": runtime.identity.session_id,
+    }
     try:
         preview_rows = min(MAX_IN_MEMORY_ROWS, 10_000)
         profile_frame = source.materialize(max_rows=preview_rows)
@@ -174,6 +181,15 @@ def prepare_file_analysis(
             resolution=semantic_resolution,
             profile_frame=profile_frame,
             bootstrap=enable_bootstrap,
+            principal=principal,
+            confirmation_events=(
+                (
+                    runtime.confirmation_ledger.export()
+                    + runtime.workspace_confirmation_events()
+                )
+                if runtime.confirmation_ledger is not None
+                else runtime.workspace_confirmation_events()
+            ),
         )
     except Exception as exc:  # noqa: BLE001 - planning must never crash the product path
         outcome = None
@@ -181,13 +197,41 @@ def prepare_file_analysis(
     if isinstance(outcome, IntelligenceClarifyOutcome):
         clarification = outcome
         intelligence_trace = tuple(outcome.trace)
+        # R0-A: persist the pending clarification for the session confirmation
+        # API (real user confirmation entry; nothing auto-executes).
+        from langgraph_langchain.analysis_intelligence.bootstrap import (
+            compute_content_hash,
+            compute_schema_hash,
+        )
+
+        runtime.persist_pending_clarification(
+            outcome,
+            question=goal,
+            dataset_id=asset.asset_id,
+            schema_hash=compute_schema_hash(profile_frame),
+            content_hash=compute_content_hash(profile_frame),
+            known_columns=list(asset_columns.get(asset.asset_id, [])),
+        )
     elif isinstance(outcome, IntelligenceRejectOutcome):
+        # R0-C: semantic refusals never fall back to the legacy planner.
         reject_reasons = tuple(outcome.reasons)
+        intelligence_trace = tuple(outcome.trace)
+    elif isinstance(outcome, IntelligenceUnsupportedOutcome):
+        # Explicitly out of intelligence scope: the historical legacy fallback
+        # is allowed for exactly this outcome class (F-05 remediation).
         intelligence_trace = tuple(outcome.trace)
     elif outcome is not None:
         general_plan = outcome.general_plan
         used_intelligence_plan = True
         intelligence_trace = tuple(outcome.trace)
+        # R0-C: register the admission decision with the runtime so the
+        # execution tool can re-validate it (executor cannot bypass).
+        admission = getattr(outcome, "admission", None)
+        if admission is not None and admission.status.value == "allow":
+            runtime.register_semantic_approval(admission)
+    # R0-C (F-05): legacy fallback runs only when the intelligence chain
+    # produced no structured outcome (no semantic signal / explicit
+    # unsupported). CLARIFY and REJECT outcomes never reach this branch.
     if general_plan is None and clarification is None and not reject_reasons:
         result = DeterministicAnalysisPlanner().plan(
             goal=goal,

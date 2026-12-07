@@ -13,6 +13,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from langgraph_langchain.data.assets import DataAsset, hash_dataframe, hash_file, hash_file_stable
 from langgraph_langchain.evidence.models import CanonicalEvidence
+from langgraph_langchain.analysis_intelligence.confirmation import ConfirmationLedger
 from langgraph_langchain.evidence.registry import EvidenceRegistry
 from langgraph_langchain.runtime.outcome import RuntimeOutcome, derive_runtime_status
 from langgraph_langchain.data.snapshots import (
@@ -156,6 +157,11 @@ class AnalysisRuntime:
         self.failures: list[dict[str, Any]] = []
         self.evaluations: list[TaskEvaluation] = []
         self.execution_namespace: dict[str, Any] = {}
+        # R0-A: append-only confirmation ledger (semantic trust single source)
+        self.confirmation_ledger = ConfirmationLedger()
+        # R0-C: semantic admission decisions registered at planning time; the
+        # execution tool re-validates them (executor cannot bypass the gate).
+        self.semantic_approvals: dict[str, dict[str, Any]] = {}
         self.learning_memory = LearningMemoryStore(
             self.workspace_dir / ".analysis_learning.json"
         )
@@ -857,6 +863,100 @@ class AnalysisRuntime:
             ),
             None,
         )
+
+    def register_confirmation_event(self, event) -> None:
+        """Record an authenticated semantic confirmation event (R0-A)."""
+        self.confirmation_ledger.record(event)
+
+    def confirmation_events(self) -> list[dict[str, Any]]:
+        return self.confirmation_ledger.export()
+
+    def register_semantic_approval(self, decision) -> None:
+        """Persist a semantic admission decision bound to the task (R0-C)."""
+        self.semantic_approvals[decision.decision_id] = decision.model_dump(mode="json")
+        approvals = self.task.constraints.setdefault("semantic_admissions", {})
+        if isinstance(approvals, dict):
+            approvals[decision.decision_id] = decision.model_dump(mode="json")
+        self._persist()
+
+    def get_semantic_approval(self, decision_id: str) -> dict[str, Any] | None:
+        """Return a registered admission decision payload, or None.
+
+        Reads through the task constraints so restored sessions keep their
+        approvals; unknown ids fail closed.
+        """
+        if decision_id in self.semantic_approvals:
+            return self.semantic_approvals[decision_id]
+        approvals = self.task.constraints.get("semantic_admissions") if self.task else None
+        if isinstance(approvals, dict):
+            return approvals.get(decision_id)
+        return None
+
+    def persist_pending_clarification(
+        self,
+        clarification,
+        *,
+        question: str,
+        dataset_id: str,
+        schema_hash: str,
+        content_hash: str,
+        known_columns: list[str],
+    ) -> None:
+        """Persist a pending semantic clarification for the confirmation API."""
+        import json
+
+        payload = {
+            "question": question,
+            "dataset_id": dataset_id,
+            "schema_hash": schema_hash,
+            "content_hash": content_hash,
+            "known_columns": known_columns,
+            "questions": list(clarification.questions),
+            "candidates": clarification.candidates,
+        }
+        path = self.workspace_dir / ".semantic_clarification.json"
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
+
+    def load_pending_clarification(self) -> dict[str, Any] | None:
+        import json
+
+        path = self.workspace_dir / ".semantic_clarification.json"
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:  # noqa: BLE001 - corrupted clarification fails closed
+            return None
+
+    def workspace_confirmation_events(self) -> list[dict[str, Any]]:
+        """Confirmation events recorded through the session confirmation API."""
+        from langgraph_langchain.analysis_intelligence.confirmation import (
+            load_workspace_events,
+        )
+
+        return load_workspace_events(
+            self.workspace_dir / ".confirmation_ledger.json"
+        )
+
+    def record_workspace_confirmation_event(self, event) -> None:
+        from langgraph_langchain.analysis_intelligence.confirmation import (
+            record_workspace_event,
+        )
+
+        record_workspace_event(
+            self.workspace_dir / ".confirmation_ledger.json", event
+        )
+
+    def verify_metric_evidence(self, evidence_id: str) -> dict[str, Any]:
+        """Reverse-verify metric evidence references (R0-B, F-03)."""
+        from langgraph_langchain.evidence.reverse_verification import (
+            verify_metric_evidence as _verify,
+        )
+
+        return _verify(self, evidence_id)
 
     def register_canonical_evidence(
         self,

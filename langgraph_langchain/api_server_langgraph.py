@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -1540,6 +1540,81 @@ async def get_trace_spans(session_id: str, name: Optional[str] = None):
         "trace_id": trace.trace_id,
         "total_spans": len(spans),
         "spans": [span.to_dict() for span in spans]
+    }
+
+
+@app.post("/sessions/{session_id}/semantic-confirmation")
+async def confirm_session_semantics(
+    session_id: str,
+    body: dict = Body(default={}),
+):
+    """Authenticated semantic confirmation entry (R0-A).
+
+    Confirms (or rejects) a pending bootstrap clarification for the session.
+    The actor identity comes from the existing trusted session-owner boundary
+    (server-side owner consistency check); unauthenticated or mismatched
+    callers fail closed and can never obtain USER_CONFIRMED trust.
+    """
+    from pathlib import Path as _Path
+
+    from langgraph_langchain.analysis_intelligence.bootstrap import confirm_from_payload
+
+    owner_id = str(body.get("owner_id") or default_owner_id())
+    try:
+        _ensure_session_consistency(session_id, owner_id)
+    except HTTPException as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    workspace = _resolve_session_workspace(session_id, create=False)
+    clarification_path = workspace / ".semantic_clarification.json"
+    if not clarification_path.exists():
+        return {
+            "success": False,
+            "error_type": "no_pending_clarification",
+        }
+    try:
+        pending = json.loads(clarification_path.read_text(encoding="utf-8"))
+    except Exception:
+        raise HTTPException(status_code=409, detail="corrupted pending clarification")
+    action = str(body.get("action") or "confirmed")
+    if action not in {"confirmed", "rejected"}:
+        raise HTTPException(status_code=422, detail="action must be confirmed or rejected")
+    metric_column = str(body.get("metric_column") or "")
+    dimension_columns = [str(c) for c in (body.get("dimension_columns") or [])]
+    try:
+        resolution = confirm_from_payload(
+            pending,
+            question=str(pending.get("question") or ""),
+            asset_id=str(pending.get("dataset_id") or ""),
+            schema_hash=str(pending.get("schema_hash") or ""),
+            content_hash=str(pending.get("content_hash") or ""),
+            metric_column=metric_column,
+            dimension_columns=dimension_columns,
+            session_id=session_id,
+            owner_id=owner_id,
+            action=action,
+            known_columns=[str(c) for c in pending.get("known_columns", [])],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - fail closed on any identity issue
+        raise HTTPException(status_code=403, detail=f"confirmation failed closed: {exc}") from exc
+    from langgraph_langchain.analysis_intelligence.confirmation import (
+        ConfirmationEvent,
+        record_workspace_event,
+    )
+
+    confirmation_ids = []
+    for event_payload in resolution.constraints.get("confirmation_events", []):
+        event = ConfirmationEvent.model_validate(event_payload)
+        record_workspace_event(workspace / ".confirmation_ledger.json", event)
+        confirmation_ids.append(event.confirmation_id)
+    if action == "confirmed":
+        clarification_path.unlink(missing_ok=True)
+    return {
+        "success": True,
+        "action": action,
+        "confirmation_ids": confirmation_ids,
+        "metric_definitions": [m.id for m in resolution.metric_definitions],
     }
 
 
