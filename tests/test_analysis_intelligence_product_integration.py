@@ -199,16 +199,14 @@ def test_control_dataset_without_dimension_column_does_not_guess(tmp_path):
     )
     resolution = integration.coerce_semantic_resolution(SEMANTIC_CONTEXT)
 
-    # The intelligence chain refuses to invent the dimension; the legacy
-    # planner cannot parse the Chinese goal and raises its historical
-    # validation error (pre-existing product behavior, now documented — the
-    # intelligence chain is what fixes Chinese planning on this entry).
-    from langgraph_langchain.runtime.general_planner import PlanValidationError
-
-    with pytest.raises(PlanValidationError):
-        prepare_file_analysis(
-            runtime,
-            path,
-            goal="每个region的缺陷数量是多少",
-            semantic_resolution=resolution,
-        )
+    # R0-C: the chain refuses to invent the dimension and surfaces an
+    # explicit clarification (the legacy planner may no longer silently
+    # take over after a semantic refusal — F-05 remediation).
+    prepared = prepare_file_analysis(
+        runtime,
+        path,
+        goal="每个region的缺陷数量是多少",
+        semantic_resolution=resolution,
+    )
+    assert prepared.general_plan is None
+    assert prepared.clarification is not None

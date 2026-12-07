@@ -336,6 +336,9 @@ def _run_case(runtime: AnalysisRuntime, case: dict) -> dict:
             profile_frame=runtime.asset_resolver.resolve(first.asset.asset_id).dataframe,
             metric_column=case["confirm"]["metric_column"],
             dimension_columns=case["confirm"]["dimension_columns"],
+            session_id=runtime.session_id,
+            owner_id=runtime.owner_id,
+            ledger=runtime.confirmation_ledger,
         )
         second = prepare_file_analysis(
             runtime, path, goal=case["question"], semantic_resolution=confirmed,
@@ -356,6 +359,9 @@ def _run_case(runtime: AnalysisRuntime, case: dict) -> dict:
             profile_frame=runtime.asset_resolver.resolve(first.asset.asset_id).dataframe,
             metric_column=case["confirm"]["metric_column"],
             dimension_columns=case["confirm"]["dimension_columns"],
+            session_id=runtime.session_id,
+            owner_id=runtime.owner_id,
+            ledger=runtime.confirmation_ledger,
         )
         executed = prepare_file_analysis(
             runtime, path, goal=case["question"], semantic_resolution=confirmed,
@@ -627,6 +633,7 @@ def _check_case(record: dict, case: dict) -> list[str]:
 def _run_all(tmp_path: Path):
     runtime = AnalysisRuntime(
         workspace_dir=tmp_path, session_id="p0-ground-truth", question="p0",
+        owner_id="p0-benchmark-owner",
     )
     records: list[dict] = []
     failures: list[str] = []

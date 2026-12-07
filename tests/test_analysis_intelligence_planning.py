@@ -6,6 +6,7 @@ import pytest
 from langgraph_langchain.analysis_intelligence.constraints import (
     IntentPlanner,
     PlanningBlockedError,
+    PlanningClarificationError,
     PlanRevisionLedger,
 )
 from langgraph_langchain.analysis_intelligence.intent import IntentResolver, IntentStatus
@@ -115,9 +116,12 @@ def test_trend_with_time_column_plans_trend_operation(planner):
 
 
 def test_clarification_intent_never_plans(planner):
+    """R0-C: clarification intents surface an explicit clarification error
+    (they still never produce a plan — the guarantee is preserved and now
+    carries a machine-readable clarification payload)."""
     intent = _resolve(planner, "客户终身价值是多少？", "i6")
     assert intent.status is IntentStatus.NEEDS_CLARIFICATION
-    with pytest.raises(PlanningBlockedError, match="unresolved or unsupported"):
+    with pytest.raises(PlanningClarificationError, match="no metric could be resolved"):
         planner.plan_from_intent(intent, input_asset_ids=["asset_sales"], asset_columns=ASSET_COLUMNS)
 
 

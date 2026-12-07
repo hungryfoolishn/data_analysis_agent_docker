@@ -27,6 +27,7 @@ from langgraph_langchain.analysis_intelligence.integration import (
     IntelligenceClarifyOutcome,
     IntelligencePlanOutcome,
     IntelligenceRejectOutcome,
+    IntelligenceUnsupportedOutcome,
     coerce_semantic_resolution,
     plan_with_intelligence,
 )
@@ -90,6 +91,10 @@ def _run_case(case):
         return "rejected", details
     if isinstance(outcome, IntelligenceRejectOutcome):
         details["outcome"] = "refused: " + "; ".join(outcome.reasons)
+        return "rejected", details
+    if isinstance(outcome, IntelligenceUnsupportedOutcome):
+        # explicitly out of intelligence scope: legacy fallback allowed (R0-C)
+        details["outcome"] = "unsupported: " + "; ".join(outcome.reasons)
         return "rejected", details
     if outcome is None:
         details["outcome"] = "intelligence chain refused to plan"
