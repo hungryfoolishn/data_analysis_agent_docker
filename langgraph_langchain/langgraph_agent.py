@@ -911,76 +911,16 @@ class _Session:
                 )
         self.ns["semantic_context"] = semantic_context
 
-    def confirm_pending_semantics(
-        self,
-        *,
-        action: str = "confirmed",
-        metric_column: Optional[str] = None,
-        dimension_columns: Optional[list] = None,
-    ) -> Dict[str, Any]:
-        """Authenticated user confirmation for a pending semantic clarification.
+        # State machine for tracking analysis progress
+        from .state_machine import AnalysisStateMachine
+        self.state_machine = AnalysisStateMachine()
 
-        R0-A: the actor comes from the trusted runtime identity context
-        (server-derived owner bound to the bearer-authenticated session);
-        requests without an authenticated identity fail closed and can never
-        produce USER_CONFIRMED trust.
-        """
-        from langgraph_langchain.analysis_intelligence.bootstrap import (
-            confirm_from_payload,
-        )
-        from langgraph_langchain.analysis_intelligence.confirmation import (
-            record_workspace_event,
-        )
+        # Restore from saved state if provided (resume flow)
+        if restore_state:
+            self._apply_restore_state(restore_state)
+        else:
+            self.start_stage("schema_understanding")
 
-        runtime = self.analysis_runtime
-        pending = runtime.load_pending_clarification() if runtime else None
-        if pending is None:
-            return {"success": False, "error_type": "no_pending_clarification"}
-        owner_id = getattr(runtime.identity, "owner_id", None)
-        session_id = runtime.session_id
-        if not owner_id:
-            return {
-                "success": False,
-                "error_type": "unauthenticated_confirmation_fail_closed",
-            }
-        metric_column = metric_column or ""
-        dimension_columns = list(dimension_columns or [])
-        resolution = confirm_from_payload(
-            pending,
-            question=pending.get("question", ""),
-            asset_id=pending.get("dataset_id", self.current_asset_id or ""),
-            schema_hash=pending.get("schema_hash", ""),
-            content_hash=pending.get("content_hash", ""),
-            metric_column=metric_column,
-            dimension_columns=dimension_columns,
-            session_id=session_id,
-            owner_id=owner_id,
-            action=action,
-            known_columns=list(pending.get("known_columns", [])),
-            ledger=runtime.confirmation_ledger,
-        )
-        for event_payload in resolution.constraints.get("confirmation_events", []):
-            from langgraph_langchain.analysis_intelligence.confirmation import (
-                ConfirmationEvent,
-            )
-
-            runtime.register_confirmation_event(
-                ConfirmationEvent.model_validate(event_payload)
-            )
-            record_workspace_event(
-                runtime.workspace_dir / ".confirmation_ledger.json",
-                ConfirmationEvent.model_validate(event_payload),
-            )
-        if action == "confirmed":
-            runtime.workspace_dir.joinpath(".semantic_clarification.json").unlink(
-                missing_ok=True
-            )
-        return {
-            "success": True,
-            "action": action,
-            "confirmation_ids": resolution.constraints.get("confirmation_ids", []),
-            "metric_definitions": [m.id for m in resolution.metric_definitions],
-        }
 
         # State machine for tracking analysis progress
         from .state_machine import AnalysisStateMachine
@@ -1061,6 +1001,78 @@ class _Session:
             self.total_steps,
             len(self.findings),
         )
+
+    def confirm_pending_semantics(
+        self,
+        *,
+        action: str = "confirmed",
+        metric_column: Optional[str] = None,
+        dimension_columns: Optional[list] = None,
+    ) -> Dict[str, Any]:
+        """Authenticated user confirmation for a pending semantic clarification.
+
+        R0-A: the actor comes from the trusted runtime identity context
+        (server-derived owner bound to the bearer-authenticated session);
+        requests without an authenticated identity fail closed and can never
+        produce USER_CONFIRMED trust.
+        """
+        from langgraph_langchain.analysis_intelligence.bootstrap import (
+            confirm_from_payload,
+        )
+        from langgraph_langchain.analysis_intelligence.confirmation import (
+            record_workspace_event,
+        )
+
+        runtime = self.analysis_runtime
+        pending = runtime.load_pending_clarification() if runtime else None
+        if pending is None:
+            return {"success": False, "error_type": "no_pending_clarification"}
+        owner_id = getattr(runtime.identity, "owner_id", None)
+        session_id = runtime.session_id
+        if not owner_id:
+            return {
+                "success": False,
+                "error_type": "unauthenticated_confirmation_fail_closed",
+            }
+        metric_column = metric_column or ""
+        dimension_columns = list(dimension_columns or [])
+        resolution = confirm_from_payload(
+            pending,
+            question=pending.get("question", ""),
+            asset_id=pending.get("dataset_id", self.current_asset_id or ""),
+            schema_hash=pending.get("schema_hash", ""),
+            content_hash=pending.get("content_hash", ""),
+            metric_column=metric_column,
+            dimension_columns=dimension_columns,
+            session_id=session_id,
+            owner_id=owner_id,
+            action=action,
+            known_columns=list(pending.get("known_columns", [])),
+            ledger=runtime.confirmation_ledger,
+        )
+        for event_payload in resolution.constraints.get("confirmation_events", []):
+            from langgraph_langchain.analysis_intelligence.confirmation import (
+                ConfirmationEvent,
+            )
+
+            runtime.register_confirmation_event(
+                ConfirmationEvent.model_validate(event_payload)
+            )
+            record_workspace_event(
+                runtime.workspace_dir / ".confirmation_ledger.json",
+                ConfirmationEvent.model_validate(event_payload),
+            )
+        if action == "confirmed":
+            runtime.workspace_dir.joinpath(".semantic_clarification.json").unlink(
+                missing_ok=True
+            )
+        return {
+            "success": True,
+            "action": action,
+            "confirmation_ids": resolution.constraints.get("confirmation_ids", []),
+            "metric_definitions": [m.id for m in resolution.metric_definitions],
+        }
+
 
     def cleanup(self) -> None:
         """Release heavy resources after analysis completes or fails.
