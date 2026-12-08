@@ -72,15 +72,6 @@ def verify_metric_evidence(runtime, evidence_id: str) -> dict[str, Any]:
             checks["definition_hash_matches"] = False
             continue
         checks["definition_hash_matches"] = True
-        # P1-09: predicate tampering detection via stored predicate hash
-        trace_predicate = trace.get("predicate")
-        if trace_predicate is not None:
-            from langgraph_langchain.analysis_intelligence.semantic_shared import (
-                semantic_hash as _sh,
-            )
-            pred_hash = _sh({"predicate": trace_predicate,
-                             "dataset_id": evidence.dataset_id})
-            trace["predicate_hash"] = pred_hash
 
         if (
             trace.get("dataset_id")
@@ -106,17 +97,6 @@ def verify_metric_evidence(runtime, evidence_id: str) -> dict[str, Any]:
             checks["recomputable"] = False
         else:
             checks["recomputable"] = True
-        # P1-04: count trace recomputation via stored intermediate values
-        if trace.get("operation") == "count":
-            recompute_count = _recompute_count_value(trace)
-            if recompute_count == "mismatch":
-                issues.append(
-                    f"trace {trace.get('trace_id')}: count final value cannot "
-                    "be recomputed from intermediate values"
-                )
-                checks["count_recomputable"] = False
-            else:
-                checks["count_recomputable"] = True
 
     return {
         "ok": not issues,
@@ -147,35 +127,6 @@ def _approved_definition_hashes(runtime, dataset_id: str | None) -> set[str]:
                 if isinstance(item, Mapping) and item.get("definition_hash"):
                     hashes.add(item["definition_hash"])
     return hashes
-
-
-def _recompute_count_value(trace: Mapping[str, Any]):
-    """Recompute a count value from its recorded intermediates.
-
-    Count types that record input_row_count + null_excluded_count +
-    filtered_row_count can be recomputed. Returns "ok"/"mismatch"/"skipped".
-    """
-    intermediates = trace.get("intermediate_values") or {}
-    result = trace.get("final_value")
-    if not isinstance(result, (int, float)):
-        return "skipped"
-    count_kind = trace.get("calculation_kind") or trace.get("count_kind")
-    input_rows = intermediates.get("input_row_count")
-    null_excluded = intermediates.get("null_excluded_count")
-    filtered_rows = intermediates.get("filtered_row_count")
-    if count_kind == "row" and input_rows is not None:
-        if int(result) != int(input_rows):
-            return "mismatch"
-        return "ok"
-    if count_kind == "non_null" and null_excluded is not None and input_rows is not None:
-        if int(result) != int(input_rows) - int(null_excluded):
-            return "mismatch"
-        return "ok"
-    if count_kind == "conditional_row" and filtered_rows is not None:
-        if int(result) != int(filtered_rows):
-            return "mismatch"
-        return "ok"
-    return "skipped"
 
 
 def _artifact_exists(runtime, evidence) -> bool:

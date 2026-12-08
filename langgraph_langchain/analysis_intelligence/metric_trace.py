@@ -31,7 +31,6 @@ class MetricTrace(BaseModel):
     calculation_kind: str          # count_kind or ratio_policy
     group_by: list[str] = Field(default_factory=list)
     predicate: Optional[dict[str, Any]] = None
-    predicate_hash: Optional[str] = None
     intermediate_values: dict[str, Any] = Field(default_factory=dict)
     final_value: Any = None
     warnings: list[str] = Field(default_factory=list)
@@ -77,22 +76,11 @@ def build_metric_trace(
         ),
         group_by=list(evidence.get("group_by") or []),
         predicate=evidence.get("predicate"),
-        predicate_hash=(
-            __import__("langgraph_langchain.analysis_intelligence.semantic_shared",
-                       fromlist=["semantic_hash"]).semantic_hash(
-                {"predicate": evidence.get("predicate"),
-                 "dataset_id": dataset_id})
-            if evidence.get("predicate") else None
-        ),
         intermediate_values={
             "numerator": evidence.get("numerator"),
             "denominator": evidence.get("denominator"),
             "input_scope": evidence.get("input_scope"),
             "condition": evidence.get("condition"),
-            "input_row_count": (evidence.get("input_scope") or {}).get("rows"),
-            "filtered_row_count": evidence.get("filtered_row_count"),
-            "null_excluded_count": evidence.get("null_excluded_count"),
-            "count_kind": evidence.get("count_kind"),
         },
         final_value=final_value,
         warnings=list(evidence.get("warnings") or []),

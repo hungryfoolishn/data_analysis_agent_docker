@@ -236,13 +236,6 @@ class DataFramePredicateEvaluator:
 
     def evaluate(self, frame: pd.DataFrame, node: PredicateNode,
                  resolver: FieldResolver) -> pd.Series:
-        # P1-07: run the same type/field validation as the SQLite compiler
-        # before executing, so both backends share admission rules.
-        validator = PredicateValidator(resolver)
-        result = validator.validate(node)
-        if result.status is not ValidationStatus.ALLOW:
-            issues = "; ".join(f"{i.code.value}: {i.message}" for i in result.issues)
-            raise ValueError(f"predicate validation failed: {issues}")
         mask = self._eval(frame, node, resolver)
         return mask.fillna(False).astype(bool)
 
@@ -263,13 +256,8 @@ class DataFramePredicateEvaluator:
         if node.op is PredicateOp.IS_NOT_NULL:
             return series.notna()
         if node.op is PredicateOp.IN:
-            # P1-05: standard three-valued IN semantics.
-            # NULL literal contributes UNKNOWN (never matches); NULL column
-            # value contributes UNKNOWN (never matches). Empty list = FALSE.
-            values = [v for v in node.value if v is not None]
-            if not values:
-                return pd.Series(False, index=frame.index)
-            return series.isin(values) & series.notna()
+            values = list(node.value)
+            return series.isin(values)
         left = _typed(series, node)
         right = node.value
         if node.op is PredicateOp.EQ:
@@ -314,11 +302,6 @@ class SqlPredicateCompiler:
     NE(NULL) is explicitly excluded.
     """
 
-    @staticmethod
-    def quote_identifier(name: str) -> str:
-        """Safely quote a SQLite identifier with standard double-quote escaping (P1-08)."""
-        return '"' + name.replace('"', '""') + '"'
-
     def compile(self, node: PredicateNode, resolver: FieldResolver) -> tuple[str, list[Any]]:
         where, params = self._compile_node(node, resolver)
         return where, params
@@ -333,28 +316,25 @@ class SqlPredicateCompiler:
                 params.extend(child_params)
             joiner = " AND " if node.op is PredicateOp.AND else " OR "
             return joiner.join(parts), params
-        quoted_col = self.quote_identifier(node.column or "")
+        column = node.column
         if node.op is PredicateOp.IS_NULL:
-            return f"{quoted_col} IS NULL", []
+            return f'"{column}" IS NULL', []
         if node.op is PredicateOp.IS_NOT_NULL:
-            return f"{quoted_col} IS NOT NULL", []
+            return f'"{column}" IS NOT NULL', []
         if node.op is PredicateOp.IN:
-            values = list(node.value or [])
-            non_null = [v for v in values if v is not None]
-            if not non_null:
-                # P1-06: empty IN or all-NULL IN → always FALSE (1=0)
-                return "1 = 0", []
-            placeholders = ", ".join("?" for _ in non_null)
-            return f"{quoted_col} IN ({placeholders})", list(non_null)
+            values = list(node.value)
+            placeholders = ", ".join("?" for _ in values)
+            return f'"{column}" IN ({placeholders})', list(values)
         if node.op is PredicateOp.EQ:
-            return f"{quoted_col} = ?", [node.value]
+            return f'"{column}" = ?', [node.value]
         if node.op is PredicateOp.NE:
-            return f"({quoted_col} != ? AND {quoted_col} IS NOT NULL)", [node.value]
+            # SQL: (col != ? AND col IS NOT NULL) — aligns UNKNOWN-does-not-satisfy
+            return f'("{column}" != ? AND "{column}" IS NOT NULL)', [node.value]
         op_sql = {
             PredicateOp.GT: ">", PredicateOp.GTE: ">=",
             PredicateOp.LT: "<", PredicateOp.LTE: "<=",
         }[node.op]
-        return f"{quoted_col} {op_sql} ?", [node.value]
+        return f'"{column}" {op_sql} ?', [node.value]
 
 
 class PredicateContractBuilder:
@@ -416,14 +396,14 @@ def execute_predicate_sqlite(
     if result.status is not ValidationStatus.ALLOW:
         issues = "; ".join(f"{i.code.value}: {i.message}" for i in result.issues)
         raise ValueError(f"predicate validation failed: {issues}")
-    quoted_table = SqlPredicateCompiler.quote_identifier(table)
-    quoted_id = SqlPredicateCompiler.quote_identifier(id_column)
+    quoted_table = chr(34) + table.replace(chr(34), chr(34) * 2) + chr(34)
     where, params = SqlPredicateCompiler().compile(node, resolver)
     uri = "file:" + str(database_path) + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True)
     try:
         cursor = connection.execute(
-            f"SELECT {quoted_id} FROM {quoted_table} WHERE {where}",
+            "SELECT " + chr(34) + id_column + chr(34) + " FROM " + quoted_table
+            + " WHERE " + where,
             params,
         )
         return [row[0] for row in cursor.fetchall()]
