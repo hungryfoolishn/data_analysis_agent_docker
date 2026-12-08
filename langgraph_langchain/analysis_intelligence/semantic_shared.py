@@ -318,6 +318,30 @@ def tri_or(values: Iterable[TriBool]) -> TriBool:
     return TriBool.FALSE
 
 
+def tri_in(member: Optional[Any], candidates: Sequence[Optional[Any]]) -> TriBool:
+    """Shared three-valued IN semantics (P1-05).
+
+    - x IN (a, b, NULL): TRUE if x matches any non-NULL candidate;
+      UNKNOWN if x is NULL or no match but NULL is in the list;
+      FALSE if x is not NULL and doesn't match and NULL is not in list.
+    - The NULL literal contributes UNKNOWN, never TRUE.
+    """
+    non_null = [c for c in candidates if c is not None]
+    has_null = len(non_null) < len(candidates)
+    if member is None:
+        return TriBool.UNKNOWN
+    for c in non_null:
+        if type(member) is type(c) or (
+            isinstance(member, (int, float)) and isinstance(c, (int, float))
+            and not isinstance(member, bool) and not isinstance(c, bool)
+        ):
+            if member == c:
+                return TriBool.TRUE
+    if has_null:
+        return TriBool.UNKNOWN
+    return TriBool.FALSE
+
+
 # ------------------------------------------------------------- AST limits ---
 
 MAX_AST_DEPTH = 8
