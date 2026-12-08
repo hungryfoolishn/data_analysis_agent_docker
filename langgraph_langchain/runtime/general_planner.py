@@ -132,8 +132,19 @@ def _valid_parameters(operation: str, parameters: Mapping[str, Any]) -> list[str
                     f"group_aggregate count_kind {count_kind} requires metric"
                 )
             condition = parameters.get("condition")
+            predicate = parameters.get("predicate")
+            allowed_predicate_ops = {"and", "or", "eq", "ne", "gt", "gte", "lt",
+                                     "lte", "is_null", "is_not_null", "in"}
             if count_kind == "conditional_row":
-                if not isinstance(condition, dict) or not isinstance(
+                if predicate is not None:
+                    # P1.4: structured predicate AST (structural whitelist check
+                    # here; full type/field validation happens at admission and
+                    # in the engine before execution).
+                    if not isinstance(predicate, dict) or predicate.get("op") not in allowed_predicate_ops:
+                        errors.append(
+                            "group_aggregate conditional_row predicate op is not allowed"
+                        )
+                elif not isinstance(condition, dict) or not isinstance(
                     condition.get("column"), str
                 ) or condition.get("op") not in {
                     "eq", "ne", "gt", "gte", "lt", "lte", "in"
@@ -141,8 +152,8 @@ def _valid_parameters(operation: str, parameters: Mapping[str, Any]) -> list[str
                     errors.append(
                         "group_aggregate conditional_row requires a restricted condition"
                     )
-            elif condition is not None:
-                errors.append("group_aggregate condition is only valid for conditional_row")
+            elif condition is not None or predicate is not None:
+                errors.append("group_aggregate condition/predicate is only valid for conditional_row")
         else:
             if not isinstance(metric, str) or not metric:
                 errors.append("group_aggregate requires metric")

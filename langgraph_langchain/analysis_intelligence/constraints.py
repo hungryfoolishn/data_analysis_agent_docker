@@ -310,6 +310,11 @@ class IntentPlanner:
                 count_spec = contract.count_spec
             elif intent.count_request is not None:
                 count_spec = CountSpec(count_kind=intent.count_request)
+        # P1.4: declared predicate AST flows from the contract into the plan
+        # parameters (the engine validates and evaluates it at execution).
+        declared_predicate = None
+        if contract is not None and contract.count_spec is not None:
+            declared_predicate = contract.count_spec.predicate
         ratio_spec = contract.ratio_spec if contract is not None else None
 
         def add_step(
@@ -376,6 +381,8 @@ class IntentPlanner:
                     count_params["metric"] = count_spec.source_field
                 if count_spec.condition is not None:
                     count_params["condition"] = count_spec.condition.model_dump()
+                if declared_predicate is not None:
+                    count_params["predicate"] = declared_predicate
                 previous = add_step(
                     "group_aggregate",
                     count_params,
@@ -445,6 +452,8 @@ class IntentPlanner:
                 count_params["metric"] = count_spec.source_field
             if count_spec.condition is not None:
                 count_params["condition"] = count_spec.condition.model_dump()
+            if declared_predicate is not None:
+                count_params["predicate"] = declared_predicate
             add_step(
                 "group_aggregate",
                 count_params,

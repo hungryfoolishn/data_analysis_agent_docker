@@ -174,6 +174,8 @@ def _group_aggregate(frame: pd.DataFrame, parameters: Mapping[str, Any]) -> pd.D
             count_spec["source_field"] = parameters["metric"]
         if isinstance(parameters.get("condition"), Mapping):
             count_spec["condition"] = parameters["condition"]
+        if isinstance(parameters.get("predicate"), Mapping):
+            count_spec["predicate"] = parameters["predicate"]
         try:
             return MetricEngine().execute(
                 frame,
@@ -181,6 +183,7 @@ def _group_aggregate(frame: pd.DataFrame, parameters: Mapping[str, Any]) -> pd.D
                 group_by=group_by or None,
                 metric_id=metric_id,
                 definition_version=str(parameters.get("definition_version", "1.1.0")),
+                definition_hash=parameters.get("definition_hash"),
             )
         except MetricEngineError as exc:
             raise AnalysisOperationError(str(exc)) from exc

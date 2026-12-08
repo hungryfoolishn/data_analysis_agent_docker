@@ -57,6 +57,7 @@ RATIO_SPEC_KEYS = frozenset({
 })
 COUNT_SPEC_KEYS = frozenset({
     "count_kind", "source_field", "distinct_key", "condition", "null_policy",
+    "predicate",
 })
 
 
@@ -263,15 +264,23 @@ class MetricEngine:
             elif count_kind in {"non_null", "distinct"} and not count_spec.get("source_field"):
                 errors.append(f"count_kind {count_kind} requires source_field")
             condition = count_spec.get("condition")
+            predicate_ast = count_spec.get("predicate")
             if count_kind == "conditional_row":
-                if not isinstance(condition, Mapping) or condition.get("op") not in CONDITION_OPS:
+                if predicate_ast is None and (
+                    not isinstance(condition, Mapping)
+                    or condition.get("op") not in CONDITION_OPS
+                ):
                     errors.append("conditional_row requires a restricted condition")
-                elif isinstance(condition.get("column"), str) and condition["column"] not in known:
+                elif (
+                    isinstance(condition, Mapping)
+                    and isinstance(condition.get("column"), str)
+                    and condition["column"] not in known
+                ):
                     errors.append(
                         f"condition references unknown column {condition['column']!r}"
                     )
-            elif condition is not None:
-                errors.append("condition is only valid for conditional_row counts")
+            elif condition is not None or predicate_ast is not None:
+                errors.append("condition/predicate is only valid for conditional_row counts")
         return errors
 
     # ------------------------------------------------------------------ #
@@ -333,10 +342,66 @@ class MetricEngine:
         count_kind = count_spec["count_kind"]
         metric = count_spec.get("source_field")
         condition = count_spec.get("condition")
+        predicate_ast = count_spec.get("predicate")
         if count_kind in {"non_null", "distinct"} and (not metric or metric not in frame.columns):
             raise MetricEngineError(
                 f"count_kind {count_kind} requires a source field present in the data"
             )
+        if predicate_ast is not None:
+            # P1.4: structured predicate AST execution (shared semantics with
+            # the SQLite compiler). Validated against the frame columns.
+            from langgraph_langchain.analysis_intelligence.predicate import (
+                DataFramePredicateEvaluator,
+                PredicateNode,
+                PredicateValidator,
+            )
+            from langgraph_langchain.analysis_intelligence.semantic_shared import (
+                FieldResolver,
+                SemanticErrorCode,
+                SemanticValidationResult,
+                ValidationStatus,
+            )
+
+            node = PredicateNode.model_validate(predicate_ast)
+            columns = {name: str(dtype) for name, dtype in frame.dtypes.items()}
+            resolver = FieldResolver(dataset_id=metric_id or "engine", columns=columns)
+            validation = PredicateValidator(resolver).validate(node)
+            if validation.status is not ValidationStatus.ALLOW:
+                raise MetricEngineError(
+                    "; ".join(f"{i.code.value}: {i.message}" for i in validation.issues)
+                )
+            mask = DataFramePredicateEvaluator().evaluate(frame, node, resolver)
+            subset = frame.loc[mask]
+            if group_by:
+                base_keys = frame.groupby(list(group_by), dropna=False).size().index
+                grouped = (
+                    subset.groupby(list(group_by), dropna=False)
+                    .size()
+                    .reindex(base_keys, fill_value=0)
+                )
+                value_name = f"{metric_id or metric or 'records'}_{count_kind}_count"
+                output = grouped.reset_index(name=value_name)
+                output.attrs["metric_evidence"] = dict(
+                    MetricEngine._base_count_evidence(
+                        metric_id, definition_version, count_kind, metric,
+                        None, list(group_by), len(frame),
+                        _jsonable_groups(grouped), [],
+                    ),
+                    predicate=predicate_ast,
+                    status="computed",
+                )
+                output.attrs["metric_evidence"]["predicate"] = predicate_ast
+                return output.sort_values(value_name, ascending=False).reset_index(drop=True)
+            value = float(len(subset))
+            value_name = f"{metric_id or metric or 'records'}_{count_kind}_count"
+            output = pd.DataFrame({value_name: [value]})
+            evidence = MetricEngine._base_count_evidence(
+                metric_id, definition_version, count_kind, metric,
+                None, None, len(frame), value, [],
+            )
+            evidence["predicate"] = predicate_ast
+            output.attrs["metric_evidence"] = evidence
+            return output
         if group_by:
             base_keys = frame.groupby(list(group_by), dropna=False).size().index
             if count_kind == "row":
@@ -571,6 +636,26 @@ class MetricEngine:
             "status": "computed",
         }
         return output
+
+    @staticmethod
+    def _base_count_evidence(
+        metric_id, definition_version, count_kind, metric, condition,
+        group_by, input_rows, result, warnings,
+    ) -> dict[str, Any]:
+        return {
+            "operation": "count",
+            "metric_id": metric_id,
+            "definition_version": definition_version,
+            "count_kind": count_kind,
+            "source_field": metric if count_kind in ("non_null", "distinct") else None,
+            "entity_key": metric if count_kind == "distinct" else None,
+            "condition": dict(condition) if isinstance(condition, Mapping) else None,
+            "group_by": list(group_by) if group_by else None,
+            "input_scope": {"rows": int(input_rows)},
+            "result": result,
+            "warnings": list(warnings),
+            "status": "computed",
+        }
 
     @staticmethod
     def _grouped_sums(

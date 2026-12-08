@@ -128,6 +128,9 @@ class CountSpec(BaseModel):
     # Entity key for distinct counts; defaults to source_field when absent.
     distinct_key: Optional[str] = None
     condition: Optional[CountCondition] = None
+    # P1.4: structured predicate AST (validated by runtime/predicate.py);
+    # mutually exclusive with the single-predicate `condition`.
+    predicate: Optional[dict] = None
     null_policy: Literal["exclude_null", "null_rows_never_count"] = "exclude_null"
 
     @property
@@ -147,10 +150,15 @@ class CountSpec(BaseModel):
                     "a distinct count without an entity key must stay unresolved"
                 )
         if self.count_kind is CountKind.CONDITIONAL_ROW:
-            if self.condition is None:
+            if self.condition is None and self.predicate is None:
                 raise ValueError("conditional_row count requires a restricted condition")
         if self.count_kind is not CountKind.CONDITIONAL_ROW and self.condition is not None:
             raise ValueError("condition is only valid for conditional_row counts")
+        if self.predicate is not None:
+            if self.count_kind is not CountKind.CONDITIONAL_ROW:
+                raise ValueError("predicate is only valid for conditional_row counts")
+            if self.condition is not None:
+                raise ValueError("predicate and condition are mutually exclusive")
         return self
 
 
