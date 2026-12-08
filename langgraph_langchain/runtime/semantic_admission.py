@@ -104,7 +104,32 @@ def admit_intelligence_plan(
     principal: Optional[Mapping[str, Any]] = None,
     confirmation_events: Optional[Sequence[Mapping[str, Any]]] = None,
     dataset_content_hash: Optional[str] = None,
+    semantic_contracts: Optional[Mapping[str, Any]] = None,
 ) -> SemanticAdmissionDecision:
+    """Admit a plan; optionally validate P1 semantic contracts first.
+
+    ``semantic_contracts`` carries the validated Temporal/Predicate contract
+    payloads (from validate_semantic_contracts). A REJECT/CLARIFY validation
+    result blocks the whole plan (R0 admission integration).
+    """
+    if semantic_contracts is not None and semantic_contracts.get("status") == "reject":
+        return SemanticAdmissionDecision(
+            plan_id=plan.plan_id,
+            status=AdmissionStatus.REJECT,
+            dataset_id=dataset_id,
+            dataset_content_hash=dataset_content_hash,
+            reasons=[f"semantic contract rejected: {issue.message}"
+                     for issue in semantic_contracts.get("issues", [])],
+        )
+    if semantic_contracts is not None and semantic_contracts.get("status") == "clarify":
+        return SemanticAdmissionDecision(
+            plan_id=plan.plan_id,
+            status=AdmissionStatus.CLARIFY,
+            dataset_id=dataset_id,
+            dataset_content_hash=dataset_content_hash,
+            reasons=[f"semantic contract requires clarification: {issue.message}"
+                     for issue in semantic_contracts.get("issues", [])],
+        )
     """Admit every metric-carrying step of an intelligence-generated plan.
 
     Returns an ALLOW decision (with per-definition content hashes) or a
